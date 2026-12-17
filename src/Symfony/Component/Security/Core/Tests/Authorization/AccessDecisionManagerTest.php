@@ -14,6 +14,7 @@ namespace Symfony\Component\Security\Core\Tests\Authorization;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolver;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\AccessDecision;
@@ -23,6 +24,7 @@ use Symfony\Component\Security\Core\Authorization\Strategy\AffirmativeStrategy;
 use Symfony\Component\Security\Core\Authorization\Strategy\ConsensusStrategy;
 use Symfony\Component\Security\Core\Authorization\Strategy\PriorityStrategy;
 use Symfony\Component\Security\Core\Authorization\Strategy\UnanimousStrategy;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\CacheableVoterInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\RoleVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
@@ -69,6 +71,28 @@ class AccessDecisionManagerTest extends TestCase
         $manager = new AccessDecisionManager($voters, $strategy);
 
         $this->assertTrue($manager->decide(new NullToken(), ['ROLE_FOO']));
+    }
+
+    public function testPublicAccessIsGrantedWithoutVotes()
+    {
+        $voter = $this->createStub(VoterInterface::class);
+        $voter->method('vote')->willReturn(VoterInterface::ACCESS_DENIED);
+
+        $manager = new AccessDecisionManager([new AuthenticatedVoter(new AuthenticationTrustResolver()), $voter], new UnanimousStrategy());
+        $accessDecision = new AccessDecision();
+
+        $this->assertTrue($manager->decide(new NullToken(), [AuthenticatedVoter::PUBLIC_ACCESS], null, $accessDecision));
+        $this->assertFalse($manager->decide(new NullToken(), ['ROLE_ADMIN']));
+        $this->assertTrue($accessDecision->isGranted);
+        $this->assertSame('unanimous', $accessDecision->strategy);
+        $this->assertSame([], $accessDecision->votes);
+    }
+
+    public function testPublicAccessWithAnotherAttributeUsesTheDecisionStrategy()
+    {
+        $manager = new AccessDecisionManager([new AuthenticatedVoter(new AuthenticationTrustResolver()), new RoleVoter()], new UnanimousStrategy());
+
+        $this->assertFalse($manager->decide(new NullToken(), [AuthenticatedVoter::PUBLIC_ACCESS, 'ROLE_ADMIN'], null, null, true));
     }
 
     public function testCacheableVoters()
