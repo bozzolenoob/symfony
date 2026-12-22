@@ -11,9 +11,17 @@
 
 namespace Symfony\Component\Security\Core\Authorization;
 
+use Symfony\Bridge\Twig\Extension\SecurityExtension;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Bundle\FrameworkBundle\Controller\ControllerHelper;
+use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
+use Symfony\Component\Security\Http\Attribute\IsGrantedContext;
+use Symfony\Component\Security\Http\EventListener\IsGrantedAttributeListener;
+use Symfony\Component\Security\Http\Firewall\AccessListener;
 use Symfony\Contracts\Service\ResetInterface;
+use Twig\Template;
 
 /**
  * Decorates the original AccessDecisionManager class to log information
@@ -52,6 +60,7 @@ class TraceableAccessDecisionManager implements AccessDecisionManagerInterface, 
             'attributes' => $attributes,
             'object' => $object,
             'voterDetails' => [],
+            ...$this->getCallerAndTrace(),
         ];
 
         $accessDecision ??= end($this->accessDecisionStack) ?: new AccessDecision();
@@ -105,5 +114,64 @@ class TraceableAccessDecisionManager implements AccessDecisionManagerInterface, 
         $this->strategy = null;
         $this->voters = [];
         $this->decisionLog = [];
+    }
+
+    private function getCallerAndTrace(): array
+    {
+        $frames = debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS | \DEBUG_BACKTRACE_PROVIDE_OBJECT, 12);
+        $caller = null;
+        $trace = [];
+
+        for ($i = 1; isset($frames[$i]); ++$i) {
+            $frame = $frames[$i];
+            // The file and line belong to the call made by the next frame.
+            $next = $frames[$i + 1] ?? [];
+            $class = $next['class'] ?? null;
+
+            if (null === $caller && null !== $class) {
+                if (AccessListener::class === $class || IsGrantedAttributeListener::class === $class) {
+                    $caller = ['name' => AccessListener::class === $class ? 'access_control' : '#[IsGranted]', 'file' => null, 'line' => null];
+
+                    break;
+                }
+
+                if (is_a($class, AuthorizationCheckerInterface::class, true) || is_a($class, AccessDecisionManagerInterface::class, true)
+                    || \in_array($class, [Security::class, AbstractController::class, ControllerHelper::class, SecurityExtension::class, IsGrantedContext::class], true)
+                ) {
+                    continue;
+                }
+            }
+
+            if (Template::class === $class || !isset($frame['file'], $frame['line'])) {
+                continue;
+            }
+
+            $file = $frame['file'];
+            $line = $frame['line'];
+            $name = null;
+            if (($next['object'] ?? null) instanceof Template) {
+                $template = $next['object'];
+                foreach ($template->getDebugInfo() as $compiledLine => $sourceLine) {
+                    if ($compiledLine <= $line) {
+                        $name = $template->getTemplateName();
+                        $file = $template->getSourceContext()->getPath() ?: null;
+                        $line = $sourceLine;
+
+                        break;
+                    }
+                }
+            }
+
+            if (null === $caller) {
+                $caller = ['name' => $name ?? basename($file), 'file' => $file, 'line' => $line];
+            } elseif (null !== $file) {
+                $trace[] = compact('file', 'line');
+                if (3 === \count($trace)) {
+                    break;
+                }
+            }
+        }
+
+        return compact('caller', 'trace');
     }
 }

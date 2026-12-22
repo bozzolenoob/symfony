@@ -31,6 +31,10 @@ use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\SwitchUserToken;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
+use Symfony\Component\Security\Core\Authorization\TraceableAccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\Voter\RoleVoter;
 use Symfony\Component\Security\Core\Dumper\MermaidDumper;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 use Symfony\Component\Security\Csrf\CsrfToken;
@@ -83,6 +87,27 @@ class SecurityToolbarTest extends TestCase
         $this->assertStringContainsString('<input type="hidden" name="_csrf_token" value="T0K3N" data-x="&quot;&gt;&lt;b&gt;" disabled="disabled">', $toolbar);
     }
 
+    public function testPanelShowsDecisionCallerAndTrace()
+    {
+        $manager = new TraceableAccessDecisionManager(new AccessDecisionManager([new RoleVoter()]));
+        $storage = new TokenStorage();
+        $checker = new AuthorizationChecker($storage, $manager);
+        $line = __LINE__ + 1;
+        $checker->isGranted('ROLE_EDITOR'); // The excerpt must preserve #DD0000.
+
+        $collector = new SecurityDataCollector($storage, null, null, $manager);
+        $collector->collect(new Request(), new Response());
+        $collector->lateCollect();
+
+        $panel = $this->createTwig()->load('@Security/Collector/security.html.twig')->renderBlock('panel', ['collector' => $collector]);
+        $this->assertStringContainsString(basename(__FILE__), $panel);
+        $this->assertStringContainsString('>'.$line.'</button>', $panel);
+        $this->assertStringContainsString('Show trace', $panel);
+        $this->assertStringContainsString('ROLE_EDITOR', $panel);
+        $this->assertStringContainsString('class="trace sf-source-excerpt"', $panel);
+        $this->assertStringContainsString('The excerpt must preserve #DD0000.', $panel);
+    }
+
     private function renderToolbar(array $methods, array $csrfFieldAttr = ['data-controller' => 'csrf-protection']): string
     {
         $routes = new RouteCollection();
@@ -115,6 +140,16 @@ class SecurityToolbarTest extends TestCase
         $collector->lateCollect();
         $collector = unserialize(serialize($collector));
 
+        $toolbar = $this->createTwig()
+            ->load('@Security/Collector/security.html.twig')
+            ->renderBlock('toolbar', ['collector' => $collector, 'profiler_url' => '/_profiler/abc', 'token' => 'abc', 'name' => 'security', 'profile_type' => 'request', 'request' => $request])
+        ;
+
+        return preg_replace('/>\s+</', '><', $toolbar);
+    }
+
+    private function createTwig(): Environment
+    {
         $loader = new FilesystemLoader();
         $loader->addPath(\dirname(__DIR__, 2).'/Resources/views', 'Security');
         $loader->addPath(\dirname((new \ReflectionClass(WebProfilerExtension::class))->getFileName(), 2).'/Resources/views', 'WebProfiler');
@@ -126,11 +161,6 @@ class SecurityToolbarTest extends TestCase
         $profilerRoutes->add('_profiler', new Route('/_profiler/{token}'));
         $twig->addExtension(new RoutingExtension(new UrlGenerator($profilerRoutes, new RequestContext())));
 
-        $toolbar = $twig
-            ->load('@Security/Collector/security.html.twig')
-            ->renderBlock('toolbar', ['collector' => $collector, 'profiler_url' => '/_profiler/abc', 'token' => 'abc', 'name' => 'security', 'profile_type' => 'request', 'request' => $request])
-        ;
-
-        return preg_replace('/>\s+</', '><', $toolbar);
+        return $twig;
     }
 }

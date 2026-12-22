@@ -715,6 +715,9 @@
                                     <tr class="voter_details">
                                         <td></td>
                                         <td colspan="3">
+                                        {% if decision.caller is defined and decision.caller %}
+                                            {{ _self.decision_caller(decision.caller, decision.trace|default([]), loop.index) }}
+                                        {% endif %}
                                         {% if decision.voter_details is not empty %}
                                             {% set voter_details_id = 'voter-details-' ~ loop.index %}
                                             <div id="{{ voter_details_id }}" class="sf-toggle-content sf-toggle-hidden">
@@ -760,6 +763,38 @@
         </div>
     {% endif %}
 {% endblock %}
+
+{% macro decision_caller(caller, trace, index) %}
+    {% if caller.file and caller.line %}
+        In {{ _self.source_link(caller.file, caller.line, caller.name) }}
+        line <button type="button" class="btn-link text-small sf-toggle" data-toggle-selector="#decision-source-{{ index }}">{{ caller.line }}</button>
+        <div class="hidden" id="decision-source-{{ index }}">
+            <div class="trace sf-source-excerpt">
+                {{ caller.file|file_excerpt(caller.line) }}
+            </div>
+        </div>
+    {% else %}
+        {{ caller.name }}{% if caller.line %} line {{ caller.line }}{% endif %}
+    {% endif %}
+
+    {% if trace is not empty %}
+        <button type="button" class="btn btn-link text-small sf-toggle" data-toggle-selector="#decision-trace-{{ index }}" data-toggle-alt-content="Hide trace">Show trace</button>
+        <ol id="decision-trace-{{ index }}" class="sf-toggle-content sf-toggle-hidden">
+            {% for frame in trace %}
+                <li>{{ _self.source_link(frame.file, frame.line, (frame.file|file_relative ?: frame.file) ~ ':' ~ frame.line) }}</li>
+            {% endfor %}
+        </ol>
+    {% endif %}
+{% endmacro %}
+
+{% macro source_link(file, line, name) %}
+    {% set link = file|file_link(line) %}
+    {% if link %}
+        <a href="{{ link }}" title="{{ file }}">{{ name }}</a>
+    {% else %}
+        <abbr title="{{ file }}">{{ name }}</abbr>
+    {% endif %}
+{% endmacro %}
 
 {% macro post_form(form, label) %}
     <form class="sf-toolbar-action-form" method="post" action="{{ form.action }}">

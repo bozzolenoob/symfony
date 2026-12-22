@@ -1,6 +1,11 @@
 CHANGELOG
 =========
 
+8.3
+---
+
+ * Show the caller and a short trace for access decisions in the profiler
+
 8.2
 ---
 

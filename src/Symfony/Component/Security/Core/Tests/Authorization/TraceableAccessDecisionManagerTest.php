@@ -16,11 +16,13 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Authorization\AccessDecision;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManagerInterface;
+use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
 use Symfony\Component\Security\Core\Authorization\Strategy\UnanimousStrategy;
 use Symfony\Component\Security\Core\Authorization\TraceableAccessDecisionManager;
 use Symfony\Component\Security\Core\Authorization\Voter\RoleVoter;
@@ -31,6 +33,29 @@ use Symfony\Component\Security\Core\User\InMemoryUser;
 
 class TraceableAccessDecisionManagerTest extends TestCase
 {
+    public function testCallerAndTraceDistinguishCallsThroughTheSameHelper()
+    {
+        $manager = new TraceableAccessDecisionManager(new AccessDecisionManager([new RoleVoter()]));
+        $checker = new AuthorizationChecker(new TokenStorage(), $manager);
+        $line = __LINE__ + 1;
+        $canEdit = static fn () => $checker->isGranted('ROLE_EDITOR');
+
+        $first = __LINE__ + 1;
+        $canEdit();
+        $second = __LINE__ + 1;
+        $canEdit();
+
+        $this->assertCount(2, $manager->getDecisionLog());
+        foreach ($manager->getDecisionLog() as $i => $decision) {
+            $this->assertSame(['name' => basename(__FILE__), 'file' => __FILE__, 'line' => $line], $decision['caller']);
+            $this->assertCount(3, $decision['trace']);
+            $this->assertSame(['file' => __FILE__, 'line' => [$first, $second][$i]], $decision['trace'][0]);
+            foreach ($decision['trace'] as $frame) {
+                $this->assertSame(['file', 'line'], array_keys($frame));
+            }
+        }
+    }
+
     #[DataProvider('provideObjectsAndLogs')]
     public function testDecideLog(array $expectedLog, array $attributes, $object, array $voterVotes, bool $result)
     {
@@ -53,9 +78,11 @@ class TraceableAccessDecisionManagerTest extends TestCase
             })
         ;
 
+        $line = __LINE__ + 1;
         $adm->decide($token, $attributes, $object);
 
-        $this->assertEquals($expectedLog, $adm->getDecisionLog());
+        $this->assertSame($line, $adm->getDecisionLog()[0]['caller']['line']);
+        $this->assertEquals($expectedLog, self::withoutCallers($adm));
     }
 
     public static function provideObjectsAndLogs(): \Generator
@@ -215,10 +242,12 @@ class TraceableAccessDecisionManagerTest extends TestCase
                 return $vote;
             });
 
+        $nestedLine = null;
         $voter3
             ->method('vote')
-            ->willReturnCallback(static function (TokenInterface $token, $subject, array $attributes) use ($sut, $voter3) {
+            ->willReturnCallback(static function (TokenInterface $token, $subject, array $attributes) use ($sut, $voter3, &$nestedLine) {
                 if (\in_array('attr2', $attributes, true) && $subject) {
+                    $nestedLine = __LINE__ + 1;
                     $vote = $sut->decide($token, $attributes) ? VoterInterface::ACCESS_GRANTED : VoterInterface::ACCESS_DENIED;
                 } else {
                     $vote = VoterInterface::ACCESS_ABSTAIN;
@@ -231,7 +260,11 @@ class TraceableAccessDecisionManagerTest extends TestCase
 
         $token = new NullToken();
         $sut->decide($token, ['attr1'], null);
+        $outerLine = __LINE__ + 1;
         $sut->decide($token, ['attr2'], $obj = new \stdClass());
+
+        $this->assertSame($nestedLine, $sut->getDecisionLog()[1]['caller']['line']);
+        $this->assertSame($outerLine, $sut->getDecisionLog()[2]['caller']['line']);
 
         $this->assertEquals([
             [
@@ -261,7 +294,7 @@ class TraceableAccessDecisionManagerTest extends TestCase
                 ],
                 'result' => true,
             ],
-        ], $sut->getDecisionLog());
+        ], self::withoutCallers($sut));
     }
 
     public function testAFinishedAccessDecisionIsNotReused()
@@ -378,6 +411,16 @@ class TraceableAccessDecisionManagerTest extends TestCase
                 ],
                 'result' => false,
             ],
-        ], $sut->getDecisionLog());
+        ], self::withoutCallers($sut));
+    }
+
+    private static function withoutCallers(TraceableAccessDecisionManager $manager): array
+    {
+        $log = $manager->getDecisionLog();
+        foreach ($log as &$decision) {
+            unset($decision['caller'], $decision['trace']);
+        }
+
+        return $log;
     }
 }
