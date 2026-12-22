@@ -16,8 +16,11 @@ use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\PriorityTaggedServiceTrait;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Security\Core\Authorization\BoundedVoteIterator;
+use Symfony\Component\Security\Core\Authorization\Strategy\ConsensusStrategy;
 use Symfony\Component\Security\Core\Authorization\Voter\TraceableVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 
@@ -43,11 +46,15 @@ class AddSecurityVotersPass implements CompilerPassInterface
         }
 
         $debug = $container->getParameter('kernel.debug');
+        $manager = $container->getDefinition('security.access.decision_manager');
+        $strategy = $manager->getArguments()[1] ?? null;
+        $fixed = $strategy instanceof Definition && ConsensusStrategy::class === $strategy->getClass() && class_exists(BoundedVoteIterator::class);
         $voterServices = [];
         foreach ($voters as $voter) {
             $voterServiceId = (string) $voter;
             $definition = $container->getDefinition($voterServiceId);
 
+            $fixed = $fixed && $definition->isShared();
             $class = $container->getParameterBag()->resolveValue($definition->getClass());
 
             if (!is_a($class, VoterInterface::class, true)) {
@@ -66,7 +73,7 @@ class AddSecurityVotersPass implements CompilerPassInterface
             }
         }
 
-        $container->getDefinition('security.access.decision_manager')
-            ->replaceArgument(0, new IteratorArgument($voterServices));
+        $iterator = new IteratorArgument($voterServices);
+        $manager->replaceArgument(0, $fixed ? new Definition(BoundedVoteIterator::class, [$iterator, \count($voterServices)]) : $iterator);
     }
 }

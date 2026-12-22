@@ -11,6 +11,7 @@
 
 namespace Symfony\Bundle\SecurityBundle\Tests\DependencyInjection\Compiler;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Compiler\AddSecurityVotersPass;
 use Symfony\Component\DependencyInjection\Attribute\AsTaggedItem;
@@ -18,14 +19,48 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Security\Core\Authentication\Token\NullToken;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\Authorization\AccessDecision;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\Strategy\ConsensusStrategy;
+use Symfony\Component\Security\Core\Authorization\Voter\RoleVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
 use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 
 class AddSecurityVotersPassTest extends TestCase
 {
+    #[DataProvider('provideConsensusVoters')]
+    public function testConsensusWithLazyVoters(bool $shared, int $expectedVotes)
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.debug', false);
+        $container->register('security.access.decision_manager', AccessDecisionManager::class)
+            ->setArguments([[], new Definition(ConsensusStrategy::class)])
+            ->setPublic(true);
+        for ($i = 0; $i < 5; ++$i) {
+            $container->register('voter.'.$i, RoleVoter::class)
+                ->setShared($shared)
+                ->setPublic(true)
+                ->addTag('security.voter');
+        }
+
+        $container->addCompilerPass(new AddSecurityVotersPass());
+        $container->compile();
+        $manager = $container->get('security.access.decision_manager');
+        $this->assertFalse($container->initialized('voter.0'));
+        $this->assertFalse($manager->decide(new NullToken(), ['ROLE_ADMIN'], null, $decision = new AccessDecision()));
+        $this->assertCount($expectedVotes, $decision->votes);
+        $this->assertFalse($container->initialized('voter.4'));
+    }
+
+    public static function provideConsensusVoters(): iterable
+    {
+        yield 'shared' => [true, 3];
+        yield 'non-shared' => [false, 5];
+    }
+
     public function testNoVoters()
     {
         $container = new ContainerBuilder();
