@@ -205,22 +205,17 @@ class AccessDecisionManagerTest extends TestCase
         $this->assertTrue($manager->decide($token, ['foo'], 'bar'));
     }
 
-    public function testRepeatedDecisionsResolveVotersAgainAfterEarlyReturn()
+    public function testVoterSupportIsCachedAcrossDecisionsAfterAnEarlyReturn()
     {
         $first = $this->createMock(CacheableVoterInterface::class);
         $first->expects($this->once())->method('supportsAttribute')->with('EDIT')->willReturn(true);
         $first->expects($this->once())->method('supportsType')->with('null')->willReturn(true);
-        $first->expects($this->once())->method('vote')->willReturn(VoterInterface::ACCESS_GRANTED);
-
-        $second = $this->createMock(CacheableVoterInterface::class);
-        $second->expects($this->never())->method('supportsAttribute');
-        $second->expects($this->never())->method('supportsType');
-        $second->expects($this->once())->method('vote')->willReturn(VoterInterface::ACCESS_ABSTAIN);
+        $first->expects($this->exactly(2))->method('vote')->willReturn(VoterInterface::ACCESS_GRANTED, VoterInterface::ACCESS_ABSTAIN);
 
         $voters = $this->createMock(\IteratorAggregate::class);
         $voters->expects($this->exactly(2))->method('getIterator')->willReturn(
-            new \ArrayIterator(['first' => $first, 'fallback' => $this->getUnexpectedVoter()]),
-            new \ArrayIterator(['first' => $second, 'fallback' => $this->getExpectedVoter(VoterInterface::ACCESS_DENIED)]),
+            new \ArrayIterator([$first, $this->getUnexpectedVoter()]),
+            new \ArrayIterator([$first, $this->getExpectedVoter(VoterInterface::ACCESS_DENIED)]),
         );
 
         $manager = new AccessDecisionManager($voters);
