@@ -12,6 +12,7 @@
 namespace Symfony\Component\Security\Core\Authorization\Strategy;
 
 use Symfony\Component\Security\Core\Authorization\AccessDecision;
+use Symfony\Component\Security\Core\Authorization\BoundedVoteIterator;
 use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 
 /**
@@ -41,6 +42,7 @@ final class ConsensusStrategy implements AccessDecisionStrategyInterface, \Strin
 
     public function decide(\Traversable $results, ?AccessDecision $accessDecision = null): bool
     {
+        $remaining = $results instanceof BoundedVoteIterator ? $results->limit : null;
         $grant = 0;
         $deny = 0;
         foreach ($results as $result) {
@@ -48,6 +50,10 @@ final class ConsensusStrategy implements AccessDecisionStrategyInterface, \Strin
                 ++$grant;
             } elseif (VoterInterface::ACCESS_DENIED === $result) {
                 ++$deny;
+            }
+
+            if (null !== $remaining && 0 < --$remaining && abs($grant - $deny) > $remaining) {
+                return $grant > $deny;
             }
         }
 
