@@ -1,6 +1,11 @@
 CHANGELOG
 =========
 
+8.3
+---
+
+ * Deprecate `AuthenticatedVoter::PUBLIC_ACCESS` and explicit authorization checks for `PUBLIC_ACCESS`
+
 8.2
 ---
 

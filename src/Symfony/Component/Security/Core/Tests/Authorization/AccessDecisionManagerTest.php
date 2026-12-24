@@ -15,6 +15,7 @@ use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\PhpUnit\ExpectUserDeprecationMessageTrait;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
@@ -387,6 +388,19 @@ class AccessDecisionManagerTest extends TestCase
         $this->expectUserDeprecationMessage('Since symfony/security-core 8.2: Passing more than one Security attribute to "Symfony\\Component\\Security\\Core\\Authorization\\AccessDecisionManager::decide()" is deprecated, pass a single attribute instead. For an "access_control" rule, move the roles to "allow_if" or to the role hierarchy. The "$allowMultipleAttributes" argument will be removed in 9.0.');
 
         $this->assertTrue($manager->decide(new NullToken(), ['ROLE_FOO', 'ROLE_BAR'], null, true));
+    }
+
+    #[Group('legacy')]
+    #[IgnoreDeprecations]
+    #[TestWith([VoterInterface::ACCESS_GRANTED, true])]
+    #[TestWith([VoterInterface::ACCESS_DENIED, false])]
+    public function testPublicAccessIsDeprecatedWithoutChangingTheDecision(int $vote, bool $expected)
+    {
+        $manager = new AccessDecisionManager([$this->getExpectedVoter($vote)]);
+
+        $this->expectUserDeprecationMessage('Since symfony/security-core 8.3: Checking the "PUBLIC_ACCESS" attribute is deprecated. Remove the check if access is unconditional or use a custom attribute if a voter can deny access.');
+
+        $this->assertSame($expected, $manager->decide(new NullToken(), ['PUBLIC_ACCESS']));
     }
 
     public function testPassingASingleAttributeIsNotDeprecated()
