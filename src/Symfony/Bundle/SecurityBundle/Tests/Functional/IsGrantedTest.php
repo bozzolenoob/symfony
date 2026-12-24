@@ -14,12 +14,14 @@ namespace Symfony\Bundle\SecurityBundle\Tests\Functional;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestMatcherInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\RequestPayloadValueResolver;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
@@ -27,6 +29,39 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 class IsGrantedTest extends AbstractWebTestCase
 {
+    public function testLoadingTheCollectorDoesNotInstantiateRequestMatchers()
+    {
+        CountingMatcher::$instances = 0;
+        $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_requirements.yml', 'debug' => true]);
+        $client->getContainer()->get('test.service_container')->get('data_collector.security');
+
+        $this->assertSame(0, CountingMatcher::$instances);
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testProfileUsesTheReplacementController(bool $clearAttributes)
+    {
+        $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_requirements.yml', 'debug' => true]);
+        $client->request('GET', $clearAttributes ? '/posts?clear=1' : '/posts');
+
+        $this->assertSame(200, $client->getResponse()->getStatusCode());
+        $this->assertSame($clearAttributes ? [] : [
+            ['source' => ReplacementController::class.'::list', 'attribute' => 'PUBLIC_ACCESS', 'subject' => null],
+        ], $client->getProfile()->getCollector('security')->getAccessRequirements());
+    }
+
+    public function testExplicitAttributesAreNotAttributedToTheReplacementMethod()
+    {
+        $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_requirements.yml', 'debug' => true]);
+        $client->request('GET', '/posts?override=1');
+
+        $this->assertSame(401, $client->getResponse()->getStatusCode());
+        $this->assertSame([
+            ['source' => 'Controller', 'attribute' => 'ROLE_OVERRIDE', 'subject' => null],
+        ], $client->getProfile()->getCollector('security')->getAccessRequirements());
+    }
+
     public function testChannelRedirectDoesNotRecordAnAuthorizationLookup()
     {
         $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_requirements.yml', 'debug' => true]);
@@ -181,5 +216,41 @@ class ReportController
     public function show(string $report): Response
     {
         return new Response();
+    }
+}
+
+class ReplacementController
+{
+    public function onKernelController(ControllerEvent $event): void
+    {
+        if ('list_posts' === $event->getRequest()->attributes->get('_route')) {
+            $query = $event->getRequest()->query;
+            $event->setController([$this, 'list'], match (true) {
+                $query->has('clear') => [],
+                $query->has('override') => [new IsGranted('ROLE_OVERRIDE')],
+                default => null,
+            });
+        }
+    }
+
+    #[IsGranted('PUBLIC_ACCESS')]
+    public function list(): Response
+    {
+        return new Response('replacement');
+    }
+}
+
+class CountingMatcher implements RequestMatcherInterface
+{
+    public static int $instances = 0;
+
+    public function __construct()
+    {
+        ++self::$instances;
+    }
+
+    public function matches(Request $request): bool
+    {
+        return false;
     }
 }

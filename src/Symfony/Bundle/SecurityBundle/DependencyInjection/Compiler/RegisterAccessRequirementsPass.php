@@ -44,9 +44,11 @@ final class RegisterAccessRequirementsPass implements CompilerPassInterface
             }
         }
 
-        $requirements = $container->register('debug.security.access_requirements', AccessRequirements::class)
-            ->setArguments([$classes]);
-        $container->getDefinition('data_collector.security')->addArgument(new Reference('debug.security.access_requirements'));
+        $container->register('debug.security.access_requirements', AccessRequirements::class)
+            ->setArguments([$classes])
+            ->addTag('kernel.event_listener', ['event' => 'kernel.controller', 'method' => 'onKernelController', 'priority' => 256]);
+        $requirements = new Reference('debug.security.access_requirements');
+        $container->getDefinition('data_collector.security')->addArgument($requirements);
 
         if (!$container->hasDefinition('security.access_map') || !$container->hasDefinition('security.access_listener')) {
             return;
@@ -81,8 +83,7 @@ final class RegisterAccessRequirementsPass implements CompilerPassInterface
         $map->setMethodCalls($calls);
 
         $container->register('debug.security.access_map', TraceableAccessMap::class)
-            ->setArguments([new Reference('security.access_map'), $matches]);
+            ->setArguments([new Reference('security.access_map'), $matches, $requirements]);
         $listener->replaceArgument(2, new Reference('debug.security.access_map'));
-        $requirements->addArgument(new Reference('debug.security.access_map'));
     }
 }

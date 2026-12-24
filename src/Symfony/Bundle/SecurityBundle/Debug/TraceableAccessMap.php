@@ -19,31 +19,22 @@ use Symfony\Component\Security\Http\AccessMapInterface;
  *
  * @internal
  */
-final class TraceableAccessMap implements AccessMapInterface
+final readonly class TraceableAccessMap implements AccessMapInterface
 {
-    private \WeakMap $rules;
-
     public function __construct(
-        private readonly AccessMapInterface $map,
-        private readonly \WeakMap $matches,
+        private AccessMapInterface $map,
+        private \WeakMap $matches,
+        private AccessRequirements $requirements,
     ) {
-        $this->rules = new \WeakMap();
     }
 
     public function getPatterns(Request $request): array
     {
-        unset($this->matches[$request], $this->rules[$request]);
+        unset($this->matches[$request]);
         $patterns = $this->map->getPatterns($request);
 
-        if (isset($this->matches[$request])) {
-            $this->rules[$request] = [$this->matches[$request], $patterns[0]];
-        }
+        $this->requirements->recordRule($request, $this->matches[$request] ?? null, $patterns[0]);
 
         return $patterns;
-    }
-
-    public function getRule(Request $request): ?array
-    {
-        return $this->rules[$request] ?? null;
     }
 }

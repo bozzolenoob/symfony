@@ -107,7 +107,8 @@ class SecurityBundle extends Bundle
         $container->addCompilerPass(new SortFirewallListenersPass(), PassConfig::TYPE_BEFORE_REMOVING);
         // execute after DecoratorServicePass, so that a decorated access map is seen
         $container->addCompilerPass(new RemoveUnusedChannelListenerPass(), PassConfig::TYPE_BEFORE_REMOVING);
-        $container->addCompilerPass(new RegisterAccessRequirementsPass(), PassConfig::TYPE_BEFORE_REMOVING);
+        // Register the profiler listener before RegisterListenersPass.
+        $container->addCompilerPass(new RegisterAccessRequirementsPass(), PassConfig::TYPE_BEFORE_REMOVING, 10);
         $container->addCompilerPass(new ReplaceDecoratedRememberMeHandlerPass(), PassConfig::TYPE_OPTIMIZE);
         $container->addCompilerPass(new RegisterDebugRoleHierarchyPass(), PassConfig::TYPE_OPTIMIZE);
 
