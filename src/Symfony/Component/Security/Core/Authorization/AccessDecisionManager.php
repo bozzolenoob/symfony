@@ -15,7 +15,6 @@ use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Strategy\AccessDecisionStrategyInterface;
 use Symfony\Component\Security\Core\Authorization\Strategy\AffirmativeStrategy;
 use Symfony\Component\Security\Core\Authorization\Strategy\UnanimousStrategy;
-use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\CacheableVoterInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\TraceableVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
@@ -77,16 +76,10 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
         $accessDecision->strategy = $this->strategy instanceof \Stringable ? $this->strategy : get_debug_type($this->strategy);
 
         try {
-            $results = $this->collectResults($token, $attributes, $object, $accessDecision);
-            if ([AuthenticatedVoter::PUBLIC_ACCESS] === $attributes) {
-                return $accessDecision->isGranted = PublicAccess::decide($token, $accessDecision, fn () => $this->strategy->decide($results, $accessDecision));
-            }
-
-            if (\count($attributes) > 1 && $this->strategy instanceof UnanimousStrategy && \in_array(AuthenticatedVoter::PUBLIC_ACCESS, $attributes, true)) {
-                return $accessDecision->isGranted = PublicAccess::delegate($token, fn () => $this->strategy->decide($results, $accessDecision));
-            }
-
-            return $accessDecision->isGranted = $this->strategy->decide($results, $accessDecision);
+            return $accessDecision->isGranted = $this->strategy->decide(
+                $this->collectResults($token, $attributes, $object, $accessDecision),
+                $accessDecision,
+            );
         } finally {
             array_pop($this->accessDecisionStack);
         }

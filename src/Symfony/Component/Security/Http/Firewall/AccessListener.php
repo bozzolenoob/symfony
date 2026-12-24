@@ -74,9 +74,6 @@ class AccessListener extends AbstractListener
 
         $token = $this->tokenStorage->getToken() ?? new NullToken();
         $accessDecision = new AccessDecision();
-        if (property_exists($accessDecision, 'isAccessControl')) {
-            $accessDecision->isAccessControl = true;
-        }
 
         if (!$accessDecision->isGranted = $this->accessDecisionManager->decide($token, $attributes, $request, $accessDecision, true)) {
             if ([AuthenticatedVoter::PUBLIC_ACCESS] === $attributes) {

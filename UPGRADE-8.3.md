@@ -250,7 +250,7 @@ Process
 Security
 --------
 
- * Deprecate `AuthenticatedVoter::PUBLIC_ACCESS` and explicit checks for `PUBLIC_ACCESS` in `isGranted()`, `#[IsGranted]`, Twig's `is_granted()` and `AccessDecisionManager::decide()`.
+ * Deprecate `AuthenticatedVoter::PUBLIC_ACCESS` and explicit checks for `PUBLIC_ACCESS` in `isGranted()`, `isGrantedForUser()`, `#[IsGranted]` and Twig's `is_granted()`.
    Remove the check if access is unconditional. If a voter can deny access, switch the check and the voter to a custom attribute before removing support for `PUBLIC_ACCESS`.
 
  * Deprecate denying access to a request that matches an `access_control` rule requiring only `PUBLIC_ACCESS`.

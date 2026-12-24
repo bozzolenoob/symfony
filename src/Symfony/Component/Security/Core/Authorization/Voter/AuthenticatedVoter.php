@@ -15,7 +15,6 @@ use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolverIn
 use Symfony\Component\Security\Core\Authentication\Token\OfflineTokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\SwitchUserToken;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
-use Symfony\Component\Security\Core\Authorization\PublicAccess;
 use Symfony\Component\Security\Core\Exception\InvalidArgumentException;
 
 /**
@@ -63,8 +62,6 @@ class AuthenticatedVoter implements CacheableVoterInterface
     public function vote(TokenInterface $token, mixed $subject, array $attributes, ?Vote $vote = null): int
     {
         if ($attributes === [self::PUBLIC_ACCESS]) {
-            PublicAccess::deprecate($token);
-
             $vote?->addReason('Access is public.');
 
             return VoterInterface::ACCESS_GRANTED;

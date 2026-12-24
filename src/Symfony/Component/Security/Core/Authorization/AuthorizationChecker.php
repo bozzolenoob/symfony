@@ -43,6 +43,10 @@ class AuthorizationChecker implements AuthorizationCheckerInterface, GuestAuthor
 
     final public function isGranted(mixed $attribute, mixed $subject = null, ?AccessDecision $accessDecision = null): bool
     {
+        if (AuthenticatedVoter::PUBLIC_ACCESS === $attribute) {
+            trigger_deprecation('symfony/security-core', '8.3', 'Checking the "PUBLIC_ACCESS" attribute is deprecated. Remove the check if access is unconditional or use a custom attribute if a voter can deny access.');
+        }
+
         if (!$token = end($this->tokenStack)) {
             $token = $this->tokenStorage->getToken();
 
@@ -54,10 +58,6 @@ class AuthorizationChecker implements AuthorizationCheckerInterface, GuestAuthor
         $this->accessDecisionStack[] = $accessDecision;
 
         try {
-            if (AuthenticatedVoter::PUBLIC_ACCESS === $attribute) {
-                return $accessDecision->isGranted = PublicAccess::check($token, fn () => $this->accessDecisionManager->decide($token, [$attribute], $subject, $accessDecision));
-            }
-
             return $accessDecision->isGranted = $this->accessDecisionManager->decide($token, [$attribute], $subject, $accessDecision);
         } finally {
             array_pop($this->accessDecisionStack);

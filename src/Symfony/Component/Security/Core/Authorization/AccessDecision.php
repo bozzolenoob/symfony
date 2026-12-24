@@ -30,9 +30,6 @@ class AccessDecision
 
     public bool $isGranted;
 
-    /** Whether the decision comes from an access control rule. */
-    public bool $isAccessControl = false;
-
     /**
      * @var Vote[]
      */
