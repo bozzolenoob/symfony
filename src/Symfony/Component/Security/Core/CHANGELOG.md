@@ -1,6 +1,11 @@
 CHANGELOG
 =========
 
+8.3
+---
+
+ * Deprecate `AuthenticatedVoter::PUBLIC_ACCESS` and passing `PUBLIC_ACCESS` to `isGranted()` or `isGrantedForUser()`
+
 8.2
 ---
 

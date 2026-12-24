@@ -14,6 +14,7 @@ namespace Symfony\Component\Security\Core\Authorization;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
@@ -42,6 +43,10 @@ final class TokenAuthorizationChecker implements AuthorizationCheckerInterface, 
             if ($token === $this->token || ($this->token instanceof NullToken && !$token?->getUser())) {
                 return $this->authorizationChecker->isGranted($attribute, $subject, $accessDecision);
             }
+        }
+
+        if (AuthenticatedVoter::PUBLIC_ACCESS === $attribute) {
+            trigger_deprecation('symfony/security-core', '8.3', 'Checking the "PUBLIC_ACCESS" attribute is deprecated. Remove the check if access is unconditional or use a custom attribute if a voter can deny access.');
         }
 
         return $this->accessDecisionManager->decide($this->token, [$attribute], $subject, $accessDecision);

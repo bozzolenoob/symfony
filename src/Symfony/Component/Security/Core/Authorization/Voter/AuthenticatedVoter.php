@@ -35,6 +35,10 @@ class AuthenticatedVoter implements CacheableVoterInterface
     public const IS_AUTHENTICATED = 'IS_AUTHENTICATED';
     public const IS_IMPERSONATOR = 'IS_IMPERSONATOR';
     public const IS_REMEMBERED = 'IS_REMEMBERED';
+
+    /**
+     * @deprecated since Symfony 8.3, remove unconditional checks or use a custom attribute if a voter can deny access
+     */
     public const PUBLIC_ACCESS = 'PUBLIC_ACCESS';
 
     /**

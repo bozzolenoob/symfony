@@ -15,6 +15,7 @@ use Symfony\Component\Security\Core\Authentication\Token\AbstractToken;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
 use Symfony\Component\Security\Core\Authentication\Token\OfflineTokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 // Help opcache.preload discover always-needed symbols
@@ -42,6 +43,10 @@ class AuthorizationChecker implements AuthorizationCheckerInterface, GuestAuthor
 
     final public function isGranted(mixed $attribute, mixed $subject = null, ?AccessDecision $accessDecision = null): bool
     {
+        if (AuthenticatedVoter::PUBLIC_ACCESS === $attribute) {
+            trigger_deprecation('symfony/security-core', '8.3', 'Checking the "PUBLIC_ACCESS" attribute is deprecated. Remove the check if access is unconditional or use a custom attribute if a voter can deny access.');
+        }
+
         if (!$token = end($this->tokenStack)) {
             $token = $this->tokenStorage->getToken();
 
