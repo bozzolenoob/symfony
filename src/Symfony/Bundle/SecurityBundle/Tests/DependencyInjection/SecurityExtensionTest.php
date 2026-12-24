@@ -1034,7 +1034,7 @@ class SecurityExtensionTest extends TestCase
                 ],
             ],
             'access_control' => [
-                ['request_matcher' => $requestMatcherId],
+                ['request_matcher' => $requestMatcherId, 'unrestricted' => true],
             ],
         ]);
 
@@ -1068,7 +1068,7 @@ class SecurityExtensionTest extends TestCase
                 ],
             ],
             'access_control' => [
-                array_merge(['request_matcher' => $requestMatcherId], $additionalConstraints),
+                array_merge(['request_matcher' => $requestMatcherId, 'unrestricted' => true], $additionalConstraints),
             ],
         ]);
 
@@ -1103,7 +1103,7 @@ class SecurityExtensionTest extends TestCase
                 ],
             ],
             'access_control' => [
-                ['attributes' => ['_route' => 'foo_route']],
+                ['attributes' => ['_route' => 'foo_route'], 'unrestricted' => true],
             ],
         ]);
 
@@ -1138,7 +1138,7 @@ class SecurityExtensionTest extends TestCase
                 ],
             ],
             'access_control' => [
-                ['route' => 'foo_route'],
+                ['route' => 'foo_route', 'unrestricted' => true],
             ],
         ]);
 
@@ -1173,7 +1173,7 @@ class SecurityExtensionTest extends TestCase
                 ],
             ],
             'access_control' => [
-                ['route' => 'anything', 'attributes' => ['_route' => 'foo_route']],
+                ['route' => 'anything', 'unrestricted' => true, 'attributes' => ['_route' => 'foo_route']],
             ],
         ]);
 
@@ -1817,29 +1817,22 @@ class SecurityExtensionTest extends TestCase
         $container->compile();
     }
 
-    public function testValidAccessControlWithEmptyRow()
+    public function testUnrestrictedAccessControlRuleKeepsTheChannelWithoutVoting()
     {
         $container = $this->getRawContainer();
-
         $container->loadFromExtension('security', [
-            'providers' => [
-                'default' => ['id' => 'foo'],
-            ],
-            'firewalls' => [
-                'some_firewall' => [
-                    'pattern' => '/.*',
-                    'http_basic' => [],
-                ],
-            ],
+            'firewalls' => ['main' => ['security' => false]],
             'access_control' => [
-                ['path' => '^/login'],
+                ['path' => '^/login', 'unrestricted' => true, 'requires_channel' => 'https'],
                 ['path' => '^/', 'roles' => 'ROLE_USER'],
             ],
         ]);
-
         $container->compile();
 
-        $this->assertTrue(true, 'extension throws an InvalidConfigurationException if there is one more more empty access control items');
+        $calls = $container->getDefinition('security.access_map')->getMethodCalls();
+        $this->assertSame([], $calls[0][1][1]);
+        $this->assertSame('https', $calls[0][1][2]);
+        $this->assertSame(['ROLE_USER'], $calls[1][1][1]);
     }
 
     #[DataProvider('provideAccessTokenEntryPointFirewalls')]

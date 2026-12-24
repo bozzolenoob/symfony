@@ -18,6 +18,7 @@ use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Http\Authentication\ExposeSecurityLevel;
 use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface;
 use Symfony\Component\Security\Http\EntryPoint\ReAuthenticationEntryPointInterface;
@@ -182,6 +183,12 @@ class MainConfiguration implements ConfigurationInterface
                                 ->beforeNormalization()->ifString()->then(static fn ($v) => preg_split('/\s*,\s*/', $v))->end()
                                 ->prototype('scalar')->end()
                             ->end()
+                            ->booleanNode('unrestricted')
+                                ->beforeNormalization()->ifNull()->then(static fn () => throw new InvalidConfigurationException('The "unrestricted" option must be a boolean.'))->end()
+                                ->resolvesAtCompileTime()
+                                ->defaultFalse()
+                                ->info('Skip access control voters for matching requests. Controller checks still apply.')
+                            ->end()
                             ->scalarNode('allow_if')
                                 ->beforeNormalization()->ifTrue(static fn ($v) => \is_bool($v))->then(static fn ($v) => $v ? 'true' : 'false')->end()
                                 ->defaultNull()
@@ -198,6 +205,25 @@ class MainConfiguration implements ConfigurationInterface
                                     })
                                 ->end()
                             ->end()
+                        ->end()
+                        ->validate()
+                            ->always(static function (array $rule) {
+                                $hasExpression = null !== $rule['allow_if'] && '' !== $rule['allow_if'];
+
+                                if ($rule['unrestricted']) {
+                                    if ($rule['roles'] || $hasExpression) {
+                                        throw new InvalidConfigurationException('The "unrestricted" option cannot be enabled together with "roles" or "allow_if".');
+                                    }
+                                } elseif (!$hasExpression) {
+                                    if ([AuthenticatedVoter::PUBLIC_ACCESS] === $rule['roles']) {
+                                        trigger_deprecation('symfony/security-bundle', '8.3', 'Using "PUBLIC_ACCESS" as the sole access control decision is deprecated, use "unrestricted: true" instead.');
+                                    } elseif (!$rule['roles'] && array_filter($rule)) {
+                                        trigger_deprecation('symfony/security-bundle', '8.3', 'Configuring an access control rule without a decision is deprecated, set "roles", "allow_if" or "unrestricted: true".');
+                                    }
+                                }
+
+                                return $rule;
+                            })
                         ->end()
                     ->end()
                 ->end()

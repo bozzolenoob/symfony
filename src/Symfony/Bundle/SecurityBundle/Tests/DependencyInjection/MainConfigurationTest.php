@@ -301,7 +301,7 @@ class MainConfigurationTest extends TestCase
         yield 'firewalls' => [['firewalls' => ['my-firewall' => []]], ['firewalls'], ['my-firewall']];
         yield 'password hashers' => [['password_hashers' => ['my-hasher' => 'auto']], ['password_hashers'], ['my-hasher']];
         yield 'role hierarchy' => [['role_hierarchy' => ['ROLE-ADMIN' => 'ROLE_USER', 'editor-in-chief' => 'ROLE_USER']], ['role_hierarchy'], ['ROLE-ADMIN', 'editor-in-chief']];
-        yield 'access control attributes' => [['access_control' => [['attributes' => ['my-attribute' => 'foo']]]], ['access_control', 0, 'attributes'], ['my-attribute']];
+        yield 'access control attributes' => [['access_control' => [['attributes' => ['my-attribute' => 'foo'], 'unrestricted' => true]]], ['access_control', 0, 'attributes'], ['my-attribute']];
     }
 
     #[DataProvider('provideHideUserNotFoundData')]
@@ -410,6 +410,51 @@ class MainConfigurationTest extends TestCase
     {
         yield [['ROLE_ADMIN', 'ROLE_USER'], ['ROLE_ADMIN', 'ROLE_USER']];
         yield ['ROLE_ADMIN, ROLE_USER', ['ROLE_ADMIN', 'ROLE_USER']];
+    }
+
+    #[Group('legacy')]
+    #[IgnoreDeprecations]
+    #[DataProvider('provideDeprecatedAccessControlRules')]
+    public function testDeprecatedAccessControlDecisions(array $rule, string $message, array $roles)
+    {
+        $this->expectUserDeprecationMessage('Since symfony/security-bundle 8.3: '.$message);
+
+        $config = (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [$rule]]]);
+
+        $this->assertSame($roles, $config['access_control'][0]['roles']);
+    }
+
+    public static function provideDeprecatedAccessControlRules(): iterable
+    {
+        $missing = 'Configuring an access control rule without a decision is deprecated, set "roles", "allow_if" or "unrestricted: true".';
+
+        yield 'channel only' => [['requires_channel' => 'https'], $missing, []];
+        yield 'empty expression' => [['path' => '/', 'allow_if' => '', 'roles' => []], $missing, []];
+        yield 'disabled' => [['path' => '/', 'unrestricted' => false], $missing, []];
+        yield 'public access' => [['roles' => 'PUBLIC_ACCESS'], 'Using "PUBLIC_ACCESS" as the sole access control decision is deprecated, use "unrestricted: true" instead.', ['PUBLIC_ACCESS']];
+    }
+
+    public function testUnrestrictedRequiresABoolean()
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('The "unrestricted" option must be a boolean.');
+
+        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [['unrestricted' => null]]]]);
+    }
+
+    #[DataProvider('provideConflictingAccessControlDecisions')]
+    public function testUnrestrictedCannotBeCombinedWithAnotherDecision(array $decision)
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('The "unrestricted" option cannot be enabled together with "roles" or "allow_if".');
+
+        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [['unrestricted' => true] + $decision]]]);
+    }
+
+    public static function provideConflictingAccessControlDecisions(): iterable
+    {
+        yield [['roles' => 'ROLE_ADMIN']];
+        yield [['allow_if' => false]];
     }
 
     #[Group('legacy')]

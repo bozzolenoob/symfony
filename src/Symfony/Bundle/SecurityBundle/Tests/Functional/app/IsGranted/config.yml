@@ -5,9 +5,13 @@ framework:
     serializer: ~
 
 security:
+    providers:
+        users: { memory: ~ }
     firewalls:
-        main:
-            security: false
+        main: ~
+    access_control:
+        - { path: ^/post, unrestricted: true }
+        - { roles: ROLE_ADMIN }
 
 services:
     Symfony\Bundle\SecurityBundle\Tests\Functional\IsGrantedPostVoter:

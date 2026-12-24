@@ -254,6 +254,15 @@ Security
    Such requests are already granted without calling the voters on lazy firewalls; in 9.0 they will always be granted.
    Use a request listener to block them instead
 
+SecurityBundle
+--------------
+
+ * Deprecate `access_control` rules without a decision, including rules that only set `requires_channel`.
+   Each rule should specify exactly one of `roles`, `allow_if` or `unrestricted: true`.
+   Use `unrestricted: true` to keep the rule from consulting voters while still enforcing the required channel and controller checks such as `#[IsGranted]`.
+ * Deprecate `roles: PUBLIC_ACCESS` as the sole decision in an `access_control` rule.
+   Replace it with `unrestricted: true`. If a voter currently denies these requests, move that check to a request listener before switching.
+
 Validator
 ---------
 
