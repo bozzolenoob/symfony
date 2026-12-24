@@ -19,7 +19,6 @@ use Symfony\Component\Security\Core\Authorization\AccessDecision;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManagerInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
-use Symfony\Component\Security\Http\AccessMap;
 use Symfony\Component\Security\Http\AccessMapInterface;
 use Symfony\Component\Security\Http\Event\LazyResponseEvent;
 
@@ -37,7 +36,6 @@ class AccessListener extends AbstractListener
         private AccessDecisionManagerInterface $accessDecisionManager,
         private AccessMapInterface $map,
         bool $exceptionOnNoToken = false,
-        private bool $publicAccessDeprecatedByConfig = false,
     ) {
         if ($exceptionOnNoToken) {
             throw new \LogicException(\sprintf('Argument $exceptionOnNoToken of "%s()" must be set to "false".', __METHOD__));
@@ -78,7 +76,7 @@ class AccessListener extends AbstractListener
         $accessDecision = new AccessDecision();
 
         if (!$accessDecision->isGranted = $this->accessDecisionManager->decide($token, $attributes, $request, $accessDecision, true)) {
-            if ([AuthenticatedVoter::PUBLIC_ACCESS] === $attributes && (!$this->publicAccessDeprecatedByConfig || AccessMap::class !== $this->map::class)) {
+            if ([AuthenticatedVoter::PUBLIC_ACCESS] === $attributes) {
                 trigger_deprecation('symfony/security-http', '8.3', 'Denying access to a request that matches an access_control rule requiring only "PUBLIC_ACCESS" is deprecated, such requests will always be granted in 9.0; use a request listener to block them instead.');
             }
 
