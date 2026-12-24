@@ -29,6 +29,30 @@
             padding: 0 0 8px 0;
         }
 
+        #collector-content .decision-log .sf-source-excerpt {
+            background: var(--base-0);
+            border: var(--border);
+            margin: 0.5em 0;
+            overflow: auto;
+            padding: 10px;
+        }
+        #collector-content .decision-log .sf-source-excerpt ol {
+            box-sizing: border-box;
+            margin: 0;
+            width: max-content;
+            min-width: 100%;
+        }
+        #collector-content .decision-log .sf-source-excerpt li {
+            margin: 0;
+            padding: 0 0.5em;
+        }
+        #collector-content .decision-log .sf-source-excerpt li.selected {
+            background: var(--highlight-selected-line);
+        }
+        #collector-content .decision-log .sf-source-excerpt code {
+            white-space: pre;
+        }
+
         #collector-content .authenticator-name {
             align-items: center;
             display: flex;
