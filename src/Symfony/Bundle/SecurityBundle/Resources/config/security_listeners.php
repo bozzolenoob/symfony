@@ -175,6 +175,8 @@ return static function (ContainerConfigurator $container) {
                 service('security.token_storage'),
                 service('security.access.decision_manager'),
                 service('security.access_map'),
+                false,
+                true, // PUBLIC_ACCESS is already deprecated when loading the rules
             ])
             ->tag('monolog.logger', ['channel' => 'security'])
 

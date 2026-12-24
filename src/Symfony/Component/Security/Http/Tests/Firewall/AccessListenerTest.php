@@ -13,6 +13,7 @@ namespace Symfony\Component\Security\Http\Tests\Firewall;
 
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\ChainRequestMatcher;
 use Symfony\Component\HttpFoundation\Request;
@@ -279,16 +280,23 @@ class AccessListenerTest extends TestCase
 
     #[Group('legacy')]
     #[IgnoreDeprecations]
-    public function testDenyingPublicAccessIsDeprecated()
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testDenyingPublicAccessIsDeprecated(bool $customMap)
     {
         $request = new Request();
-        $accessMap = new AccessMap();
-        $accessMap->add(new ChainRequestMatcher([]), [AuthenticatedVoter::PUBLIC_ACCESS]);
+        if ($customMap) {
+            $accessMap = $this->createStub(AccessMapInterface::class);
+            $accessMap->method('getPatterns')->willReturn([[AuthenticatedVoter::PUBLIC_ACCESS], null]);
+        } else {
+            $accessMap = new AccessMap();
+            $accessMap->add(new ChainRequestMatcher([]), [AuthenticatedVoter::PUBLIC_ACCESS]);
+        }
 
         $accessDecisionManager = $this->createStub(AccessDecisionManagerInterface::class);
         $accessDecisionManager->method('decide')->willReturn(false);
 
-        $listener = new AccessListener(new TokenStorage(), $accessDecisionManager, $accessMap);
+        $listener = new AccessListener(new TokenStorage(), $accessDecisionManager, $accessMap, false, $customMap);
 
         $this->assertNull($listener->supports($request));
 

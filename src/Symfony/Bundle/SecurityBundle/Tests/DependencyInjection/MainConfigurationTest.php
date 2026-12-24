@@ -414,24 +414,21 @@ class MainConfigurationTest extends TestCase
 
     #[Group('legacy')]
     #[IgnoreDeprecations]
-    #[DataProvider('provideDeprecatedAccessControlRules')]
-    public function testDeprecatedAccessControlDecisions(array $rule, string $message, array $roles)
+    #[DataProvider('provideAccessControlRulesWithoutDecision')]
+    public function testAccessControlRuleWithoutDecisionIsDeprecated(array $rule)
     {
-        $this->expectUserDeprecationMessage('Since symfony/security-bundle 8.3: '.$message);
+        $this->expectUserDeprecationMessage('Since symfony/security-bundle 8.3: Configuring an access control rule without a decision is deprecated, set "roles", "allow_if" or "unrestricted: true".');
 
         $config = (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [$rule]]]);
 
-        $this->assertSame($roles, $config['access_control'][0]['roles']);
+        $this->assertSame([], $config['access_control'][0]['roles']);
     }
 
-    public static function provideDeprecatedAccessControlRules(): iterable
+    public static function provideAccessControlRulesWithoutDecision(): iterable
     {
-        $missing = 'Configuring an access control rule without a decision is deprecated, set "roles", "allow_if" or "unrestricted: true".';
-
-        yield 'channel only' => [['requires_channel' => 'https'], $missing, []];
-        yield 'empty expression' => [['path' => '/', 'allow_if' => '', 'roles' => []], $missing, []];
-        yield 'disabled' => [['path' => '/', 'unrestricted' => false], $missing, []];
-        yield 'public access' => [['roles' => 'PUBLIC_ACCESS'], 'Using "PUBLIC_ACCESS" as the sole access control decision is deprecated, use "unrestricted: true" instead.', ['PUBLIC_ACCESS']];
+        yield 'channel only' => [['requires_channel' => 'https']];
+        yield 'empty expression' => [['path' => '/', 'allow_if' => '', 'roles' => []]];
+        yield 'disabled' => [['path' => '/', 'unrestricted' => false]];
     }
 
     public function testUnrestrictedRequiresABoolean()

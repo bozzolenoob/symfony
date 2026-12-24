@@ -13,6 +13,8 @@ namespace Symfony\Bundle\SecurityBundle\Tests\DependencyInjection;
 
 use Jose\Component\Core\JWK;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -53,6 +55,7 @@ use Symfony\Component\HttpFoundation\RequestMatcherInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Ldap\Ldap;
@@ -60,9 +63,12 @@ use Symfony\Component\Ldap\Security\LdapAuthenticator;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolver;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\ExpressionVoter;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 use Symfony\Component\Security\Core\User\InMemoryUserChecker;
@@ -81,6 +87,7 @@ use Symfony\Component\Security\Http\Authenticator\Passport\Passport;
 use Symfony\Component\Security\Http\EntryPoint\FallbackAuthenticationEntryPointInterface;
 use Symfony\Component\Security\Http\EntryPoint\RedirectAuthenticationEntryPoint;
 use Symfony\Component\Security\Http\Event\CheckRefreshedUserEvent;
+use Symfony\Component\Security\Http\Event\LazyResponseEvent;
 use Symfony\Component\Security\Http\Event\LogoutEvent;
 use Symfony\Component\Security\Http\Event\TokenDeauthenticatedEvent;
 use Symfony\Component\Security\Http\EventListener\UserNotFoundPasswordCheckListener;
@@ -1815,6 +1822,62 @@ class SecurityExtensionTest extends TestCase
         $this->expectException(InvalidConfigurationException::class);
         $this->expectExceptionMessage('One or more access control items are empty. Did you accidentally add lines only containing a "-" under "security.access_control"?');
         $container->compile();
+    }
+
+    #[Group('legacy')]
+    #[IgnoreDeprecations]
+    #[TestWith([['roles' => 'PUBLIC_ACCESS'], 'PUBLIC_ACCESS'])]
+    #[TestWith([['role' => 'PUBLIC_ACCESS'], 'PUBLIC_ACCESS'])]
+    #[TestWith([['roles' => ['PUBLIC_ACCESS']], 'PUBLIC_ACCESS'])]
+    #[TestWith([['roles' => 'PUBLIC_ACCESS', 'allow_if' => ''], 'PUBLIC_ACCESS'])]
+    #[TestWith([['roles' => '%test.role%'], 'PUBLIC_ACCESS'])]
+    #[TestWith([['roles' => '%env(ACCESS_ROLE)%'], 'PUBLIC_ACCESS'])]
+    #[TestWith([['roles' => '%env(ACCESS_ROLE)%'], 'ROLE_USER'])]
+    public function testPublicAccessIsDeprecatedOnce(array $rule, string $role)
+    {
+        $container = $this->getRawContainer();
+        $container->setAlias('test.access_map', 'security.access_map')->setPublic(true);
+        $container->setAlias('test.access_listener', 'security.access_listener')->setPublic(true);
+        $container->setParameter('test.role', $role);
+        $container->setParameter('env(ACCESS_ROLE)', $role);
+        $container->loadFromExtension('security', [
+            'firewalls' => ['main' => ['security' => false]],
+            'access_control' => [$rule],
+        ]);
+
+        $messages = [];
+        set_error_handler(static function (int $type, string $message) use (&$messages) {
+            $messages[] = $message;
+        }, \E_USER_DEPRECATED);
+        try {
+            $container->compile(true);
+            $request = Request::create('/');
+            [$roles] = $container->get('test.access_map')->getPatterns($request);
+
+            $container->getDefinition('security.access_listener')
+                ->replaceArgument(0, new TokenStorage())
+                ->replaceArgument(1, new AccessDecisionManager());
+            $listener = $container->get('test.access_listener');
+            $event = new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+            if ('PUBLIC_ACCESS' === $role) {
+                $this->assertNull($listener->supports($request));
+                $listener->authenticate(new LazyResponseEvent($event));
+                $this->assertFalse($request->attributes->has('_access_control_attributes'));
+            }
+
+            $listener->supports($request);
+            try {
+                $listener->authenticate($event);
+                $this->fail('The decision manager should deny access when all voters abstain.');
+            } catch (AccessDeniedException $e) {
+                $this->assertSame([$role], $e->getAttributes());
+            }
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([$role], $roles);
+        $this->assertSame('PUBLIC_ACCESS' === $role ? ['Since symfony/security-bundle 8.3: Using "PUBLIC_ACCESS" as the sole access control decision is deprecated. Move any voter that denies access to a request listener before switching to "unrestricted: true".'] : [], $messages);
     }
 
     public function testUnrestrictedAccessControlRuleKeepsTheChannelWithoutVoting()

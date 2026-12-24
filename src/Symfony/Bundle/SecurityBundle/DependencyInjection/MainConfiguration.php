@@ -124,6 +124,18 @@ class MainConfiguration implements ConfigurationInterface
         return $tb;
     }
 
+    /**
+     * @internal
+     */
+    public static function checkAccessControlRoles(array $roles): array
+    {
+        if ([AuthenticatedVoter::PUBLIC_ACCESS] === $roles) {
+            trigger_deprecation('symfony/security-bundle', '8.3', 'Using "PUBLIC_ACCESS" as the sole access control decision is deprecated. Move any voter that denies access to a request listener before switching to "unrestricted: true".');
+        }
+
+        return $roles;
+    }
+
     private function addRoleHierarchySection(ArrayNodeDefinition $rootNode): void
     {
         $rootNode
@@ -148,16 +160,6 @@ class MainConfiguration implements ConfigurationInterface
                 ->arrayNode('access_control', 'rule')
                     ->cannotBeOverwritten()
                     ->prototype('array')
-                        ->beforeNormalization()
-                            ->ifArray()
-                            ->then(static function (array $v) {
-                                if (isset($v['roles'], $v['allow_if']) || isset($v['role'], $v['allow_if'])) {
-                                    trigger_deprecation('symfony/security-bundle', '8.2', 'Configuring both an access control rule "allow_if" and "roles" is deprecated, update "allow_if" instead.');
-                                }
-
-                                return $v;
-                            })
-                        ->end()
                         ->children()
                             ->scalarNode('request_matcher')->resolvesAtCompileTime()->defaultNull()->end()
                             ->scalarNode('requires_channel')->defaultNull()->end()
@@ -214,10 +216,12 @@ class MainConfiguration implements ConfigurationInterface
                                     if ($rule['roles'] || $hasExpression) {
                                         throw new InvalidConfigurationException('The "unrestricted" option cannot be enabled together with "roles" or "allow_if".');
                                     }
+                                } elseif ($hasExpression && $rule['roles']) {
+                                    trigger_deprecation('symfony/security-bundle', '8.2', 'Configuring both an access control rule "allow_if" and "roles" is deprecated, update "allow_if" instead.');
                                 } elseif (!$hasExpression) {
-                                    if ([AuthenticatedVoter::PUBLIC_ACCESS] === $rule['roles']) {
-                                        trigger_deprecation('symfony/security-bundle', '8.3', 'Using "PUBLIC_ACCESS" as the sole access control decision is deprecated, use "unrestricted: true" instead.');
-                                    } elseif (!$rule['roles'] && array_filter($rule)) {
+                                    if ($rule['roles']) {
+                                        self::checkAccessControlRoles($rule['roles']);
+                                    } elseif (array_filter($rule)) {
                                         trigger_deprecation('symfony/security-bundle', '8.3', 'Configuring an access control rule without a decision is deprecated, set "roles", "allow_if" or "unrestricted: true".');
                                     }
                                 }
