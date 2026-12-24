@@ -14,6 +14,7 @@ namespace Symfony\Bundle\SecurityBundle\Tests\DependencyInjection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\PhpUnit\ExpectUserDeprecationMessageTrait;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\MainConfiguration;
@@ -301,7 +302,7 @@ class MainConfigurationTest extends TestCase
         yield 'firewalls' => [['firewalls' => ['my-firewall' => []]], ['firewalls'], ['my-firewall']];
         yield 'password hashers' => [['password_hashers' => ['my-hasher' => 'auto']], ['password_hashers'], ['my-hasher']];
         yield 'role hierarchy' => [['role_hierarchy' => ['ROLE-ADMIN' => 'ROLE_USER', 'editor-in-chief' => 'ROLE_USER']], ['role_hierarchy'], ['ROLE-ADMIN', 'editor-in-chief']];
-        yield 'access control attributes' => [['access_control' => [['attributes' => ['my-attribute' => 'foo']]]], ['access_control', 0, 'attributes'], ['my-attribute']];
+        yield 'access control attributes' => [['access_control' => [['attributes' => ['my-attribute' => 'foo'], 'unrestricted' => true]]], ['access_control', 0, 'attributes'], ['my-attribute']];
     }
 
     #[DataProvider('provideHideUserNotFoundData')]
@@ -414,15 +415,69 @@ class MainConfigurationTest extends TestCase
 
     #[Group('legacy')]
     #[IgnoreDeprecations]
-    public function testConfiguringAccessControlRuleRolesAndAllowIfIsDeprecated()
+    #[DataProvider('provideAccessControlRulesWithoutDecision')]
+    public function testAccessControlRuleWithoutDecisionIsDeprecated(array $rule)
     {
-        $config = array_merge(static::$minimalConfig, [
-            'access_control' => [[
-                'path' => '/',
-                'roles' => 'ROLE_USER',
-                'allow_if' => 'is_granted("ROLE_ADMIN")',
-            ]],
-        ]);
+        $this->expectUserDeprecationMessage('Since symfony/security-bundle 8.3: Configuring an access control rule without a decision is deprecated, set "roles", "allow_if" or "unrestricted: true".');
+
+        $config = (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [$rule]]]);
+
+        $this->assertSame([], $config['access_control'][0]['roles']);
+    }
+
+    public static function provideAccessControlRulesWithoutDecision(): iterable
+    {
+        yield 'channel only' => [['requires_channel' => 'https']];
+        yield 'empty expression' => [['path' => '/', 'allow_if' => '', 'roles' => []]];
+    }
+
+    #[TestWith([false])]
+    #[TestWith([null])]
+    #[TestWith(['true'])]
+    #[TestWith([1])]
+    public function testUnrestrictedOnlyAcceptsTrue(mixed $value)
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('security.access_control.0.unrestricted');
+
+        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [
+            ['path' => '^/admin', 'unrestricted' => $value],
+            ['path' => '^/', 'roles' => 'ROLE_ADMIN'],
+        ]]]);
+    }
+
+    #[DataProvider('provideConflictingAccessControlDecisions')]
+    public function testUnrestrictedCannotBeCombinedWithAnotherDecision(array $rule)
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('The "unrestricted" option cannot be combined with "roles" or "allow_if".');
+
+        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [$rule]]]);
+    }
+
+    public static function provideConflictingAccessControlDecisions(): iterable
+    {
+        yield [['unrestricted' => true, 'roles' => 'ROLE_ADMIN']];
+        yield [['unrestricted' => true, 'role' => 'ROLE_ADMIN']];
+        yield [['unrestricted' => true, 'roles' => []]];
+        yield [['unrestricted' => true, 'roles' => null]];
+        yield [['unrestricted' => true, 'allow_if' => 'is_granted("ROLE_ADMIN")']];
+        yield [['unrestricted' => true, 'allow_if' => false]];
+        yield [['unrestricted' => true, 'allow_if' => '']];
+        yield [['unrestricted' => true, 'allow_if' => null]];
+        yield [['unrestricted' => false, 'roles' => 'ROLE_ADMIN']];
+        yield [['unrestricted' => false, 'allow_if' => true]];
+    }
+
+    #[Group('legacy')]
+    #[IgnoreDeprecations]
+    #[TestWith([['roles' => 'ROLE_USER', 'allow_if' => 'is_granted("ROLE_ADMIN")']])]
+    #[TestWith([['roles' => 'ROLE_USER', 'allow_if' => '']])]
+    #[TestWith([['role' => 'ROLE_USER', 'allow_if' => '']])]
+    #[TestWith([['roles' => [], 'allow_if' => 'true']])]
+    public function testConfiguringAccessControlRuleRolesAndAllowIfIsDeprecated(array $rule)
+    {
+        $config = self::$minimalConfig + ['access_control' => [$rule]];
 
         $processor = new Processor();
         $configuration = new MainConfiguration([], []);

@@ -1,6 +1,12 @@
 CHANGELOG
 =========
 
+8.3
+---
+
+ * Add `unrestricted: true` to skip voters for an `access_control` rule
+ * Deprecate `access_control` rules without a decision or with only `PUBLIC_ACCESS`, use `unrestricted: true` instead
+
 8.2
 ---
 

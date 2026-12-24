@@ -293,6 +293,12 @@ class SecurityExtension extends Extension implements PrependExtensionInterface
             $roles = $access['roles'];
             if (null !== $access['allow_if'] && '' !== $access['allow_if']) {
                 $roles[] = $this->createExpression($container, (string) $access['allow_if']);
+            } elseif (1 === \count($roles)) {
+                $usedEnvs = [];
+                $container->resolveEnvPlaceholders($roles, null, $usedEnvs);
+                if ($usedEnvs) {
+                    $roles = (new Definition('array', [$roles]))->setFactory([MainConfiguration::class, 'checkAccessControlRoles']);
+                }
             }
 
             if (!array_filter($access)) {
