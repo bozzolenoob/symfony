@@ -160,6 +160,16 @@ class MainConfiguration implements ConfigurationInterface
                 ->arrayNode('access_control', 'rule')
                     ->cannotBeOverwritten()
                     ->prototype('array')
+                        ->beforeNormalization()
+                            ->ifArray()
+                            ->then(static function (array $v) {
+                                if (isset($v['roles'], $v['allow_if']) || isset($v['role'], $v['allow_if'])) {
+                                    trigger_deprecation('symfony/security-bundle', '8.2', 'Configuring both an access control rule "allow_if" and "roles" is deprecated, update "allow_if" instead.');
+                                }
+
+                                return $v;
+                            })
+                        ->end()
                         ->children()
                             ->scalarNode('request_matcher')->resolvesAtCompileTime()->defaultNull()->end()
                             ->scalarNode('requires_channel')->defaultNull()->end()
@@ -216,8 +226,6 @@ class MainConfiguration implements ConfigurationInterface
                                     if ($rule['roles'] || $hasExpression) {
                                         throw new InvalidConfigurationException('The "unrestricted" option cannot be enabled together with "roles" or "allow_if".');
                                     }
-                                } elseif ($hasExpression && $rule['roles']) {
-                                    trigger_deprecation('symfony/security-bundle', '8.2', 'Configuring both an access control rule "allow_if" and "roles" is deprecated, update "allow_if" instead.');
                                 } elseif (!$hasExpression) {
                                     if ($rule['roles']) {
                                         self::checkAccessControlRoles($rule['roles']);

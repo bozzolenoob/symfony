@@ -14,6 +14,7 @@ namespace Symfony\Bundle\SecurityBundle\Tests\DependencyInjection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\PhpUnit\ExpectUserDeprecationMessageTrait;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\MainConfiguration;
@@ -456,15 +457,13 @@ class MainConfigurationTest extends TestCase
 
     #[Group('legacy')]
     #[IgnoreDeprecations]
-    public function testConfiguringAccessControlRuleRolesAndAllowIfIsDeprecated()
+    #[TestWith([['roles' => 'ROLE_USER', 'allow_if' => 'is_granted("ROLE_ADMIN")']])]
+    #[TestWith([['roles' => 'ROLE_USER', 'allow_if' => '']])]
+    #[TestWith([['role' => 'ROLE_USER', 'allow_if' => '']])]
+    #[TestWith([['roles' => [], 'allow_if' => 'true']])]
+    public function testConfiguringAccessControlRuleRolesAndAllowIfIsDeprecated(array $rule)
     {
-        $config = array_merge(static::$minimalConfig, [
-            'access_control' => [[
-                'path' => '/',
-                'roles' => 'ROLE_USER',
-                'allow_if' => 'is_granted("ROLE_ADMIN")',
-            ]],
-        ]);
+        $config = self::$minimalConfig + ['access_control' => [$rule]];
 
         $processor = new Processor();
         $configuration = new MainConfiguration([], []);

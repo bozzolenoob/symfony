@@ -12,6 +12,7 @@
 namespace Symfony\Bundle\SecurityBundle\Tests\DependencyInjection;
 
 use Jose\Component\Core\JWK;
+use PHPUnit\Framework\Attributes\BackupGlobals;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
@@ -1821,19 +1822,20 @@ class SecurityExtensionTest extends TestCase
 
     #[Group('legacy')]
     #[IgnoreDeprecations]
+    #[BackupGlobals(true)]
     #[TestWith([['roles' => 'PUBLIC_ACCESS'], 'PUBLIC_ACCESS'])]
     #[TestWith([['role' => 'PUBLIC_ACCESS'], 'PUBLIC_ACCESS'])]
     #[TestWith([['roles' => ['PUBLIC_ACCESS']], 'PUBLIC_ACCESS'])]
-    #[TestWith([['roles' => 'PUBLIC_ACCESS', 'allow_if' => ''], 'PUBLIC_ACCESS'])]
+    #[TestWith([['roles' => 'PUBLIC_ACCESS', 'allow_if' => ''], 'PUBLIC_ACCESS', true])]
     #[TestWith([['roles' => '%test.role%'], 'PUBLIC_ACCESS'])]
     #[TestWith([['roles' => '%env(ACCESS_ROLE)%'], 'PUBLIC_ACCESS'])]
     #[TestWith([['roles' => '%env(ACCESS_ROLE)%'], 'ROLE_USER'])]
-    public function testPublicAccessRuleIsDeprecatedOnce(array $rule, string $role)
+    public function testPublicAccessRuleIsDeprecatedOnce(array $rule, string $role, bool $expectLegacyDeprecation = false)
     {
         $container = $this->getRawContainer();
         $container->setAlias('test.access_map', 'security.access_map')->setPublic(true);
         $container->setParameter('test.role', $role);
-        $container->setParameter('env(ACCESS_ROLE)', $role);
+        $_ENV['ACCESS_ROLE'] = $role;
         $container->loadFromExtension('security', [
             'firewalls' => ['main' => ['security' => false]],
             'access_control' => [$rule],
@@ -1851,6 +1853,9 @@ class SecurityExtensionTest extends TestCase
         }
 
         $this->assertSame([$role], $roles);
+        if ($expectLegacyDeprecation) {
+            $this->assertSame('Since symfony/security-bundle 8.2: Configuring both an access control rule "allow_if" and "roles" is deprecated, update "allow_if" instead.', array_shift($messages));
+        }
         $this->assertSame('PUBLIC_ACCESS' === $role ? ['Since symfony/security-bundle 8.3: Using "PUBLIC_ACCESS" as the sole access control decision is deprecated. Move any voter that denies access to a request listener before switching to "unrestricted: true".'] : [], $messages);
     }
 
