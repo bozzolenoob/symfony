@@ -12,6 +12,7 @@
 namespace Symfony\Component\Security\Core\Authorization;
 
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
@@ -58,6 +59,10 @@ class TraceableAccessDecisionManager implements AccessDecisionManagerInterface, 
         $this->accessDecisionStack[] = $accessDecision;
 
         try {
+            if ([AuthenticatedVoter::PUBLIC_ACCESS] === $attributes) {
+                return $accessDecision->isGranted = PublicAccess::decide($token, $accessDecision, fn () => $this->manager->decide($token, $attributes, $object, $accessDecision, $allowMultipleAttributes));
+            }
+
             return $accessDecision->isGranted = $this->manager->decide($token, $attributes, $object, $accessDecision, $allowMultipleAttributes);
         } finally {
             array_pop($this->accessDecisionStack);

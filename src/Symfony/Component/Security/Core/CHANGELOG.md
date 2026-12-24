@@ -4,6 +4,7 @@ CHANGELOG
 8.3
 ---
 
+ * Add `AccessDecision::$isAccessControl` to identify decisions made by the firewall for access control rules
  * Deprecate `AuthenticatedVoter::PUBLIC_ACCESS` and explicit authorization checks for `PUBLIC_ACCESS`
 
 8.2

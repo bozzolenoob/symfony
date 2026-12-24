@@ -69,8 +69,6 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
             }
 
             trigger_deprecation('symfony/security-core', '8.2', 'Passing more than one Security attribute to "%s()" is deprecated, pass a single attribute instead. For an "access_control" rule, move the roles to "allow_if" or to the role hierarchy. The "$allowMultipleAttributes" argument will be removed in 9.0.', __METHOD__);
-        } elseif (!$allowMultipleAttributes && [AuthenticatedVoter::PUBLIC_ACCESS] === $attributes) {
-            trigger_deprecation('symfony/security-core', '8.3', 'Checking the "PUBLIC_ACCESS" attribute is deprecated. Remove the check if access is unconditional or use a custom attribute if a voter can deny access.');
         }
 
         $accessDecision ??= end($this->accessDecisionStack) ?: new AccessDecision();
@@ -79,10 +77,16 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
         $accessDecision->strategy = $this->strategy instanceof \Stringable ? $this->strategy : get_debug_type($this->strategy);
 
         try {
-            return $accessDecision->isGranted = $this->strategy->decide(
-                $this->collectResults($token, $attributes, $object, $accessDecision),
-                $accessDecision,
-            );
+            $results = $this->collectResults($token, $attributes, $object, $accessDecision);
+            if ([AuthenticatedVoter::PUBLIC_ACCESS] === $attributes) {
+                return $accessDecision->isGranted = PublicAccess::decide($token, $accessDecision, fn () => $this->strategy->decide($results, $accessDecision));
+            }
+
+            if (\count($attributes) > 1 && $this->strategy instanceof UnanimousStrategy && \in_array(AuthenticatedVoter::PUBLIC_ACCESS, $attributes, true)) {
+                return $accessDecision->isGranted = PublicAccess::delegate($token, fn () => $this->strategy->decide($results, $accessDecision));
+            }
+
+            return $accessDecision->isGranted = $this->strategy->decide($results, $accessDecision);
         } finally {
             array_pop($this->accessDecisionStack);
         }

@@ -15,6 +15,7 @@ use Symfony\Component\Security\Core\Authentication\Token\AbstractToken;
 use Symfony\Component\Security\Core\Authentication\Token\NullToken;
 use Symfony\Component\Security\Core\Authentication\Token\OfflineTokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 // Help opcache.preload discover always-needed symbols
@@ -53,6 +54,10 @@ class AuthorizationChecker implements AuthorizationCheckerInterface, GuestAuthor
         $this->accessDecisionStack[] = $accessDecision;
 
         try {
+            if (AuthenticatedVoter::PUBLIC_ACCESS === $attribute) {
+                return $accessDecision->isGranted = PublicAccess::check($token, fn () => $this->accessDecisionManager->decide($token, [$attribute], $subject, $accessDecision));
+            }
+
             return $accessDecision->isGranted = $this->accessDecisionManager->decide($token, [$attribute], $subject, $accessDecision);
         } finally {
             array_pop($this->accessDecisionStack);

@@ -99,18 +99,22 @@ class AuthenticatedVoterTest extends TestCase
         $this->assertTrue($voter->supportsType(get_debug_type(new \stdClass())));
     }
 
-    #[DataProvider('provideOfflineAttributes')]
-    public function testOfflineToken($attributes, $expected)
+    #[Group('legacy')]
+    #[IgnoreDeprecations]
+    public function testPublicAccessWithOfflineToken()
     {
         $voter = new AuthenticatedVoter(new AuthenticationTrustResolver());
 
-        $this->assertSame($expected, $voter->vote($this->getToken('offline'), null, $attributes));
+        $this->expectUserDeprecationMessage('Since symfony/security-core 8.3: Checking the "PUBLIC_ACCESS" attribute is deprecated. Remove the check if access is unconditional or use a custom attribute if a voter can deny access.');
+
+        $this->assertSame(VoterInterface::ACCESS_GRANTED, $voter->vote($this->getToken('offline'), null, ['PUBLIC_ACCESS']));
     }
 
-    public static function provideOfflineAttributes()
+    public function testOfflineToken()
     {
-        yield [[AuthenticatedVoter::PUBLIC_ACCESS], VoterInterface::ACCESS_GRANTED];
-        yield [['ROLE_FOO'], VoterInterface::ACCESS_ABSTAIN];
+        $voter = new AuthenticatedVoter(new AuthenticationTrustResolver());
+
+        $this->assertSame(VoterInterface::ACCESS_ABSTAIN, $voter->vote($this->getToken('offline'), null, ['ROLE_FOO']));
     }
 
     #[DataProvider('provideUnsupportedOfflineAttributes')]
