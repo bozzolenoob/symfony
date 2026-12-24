@@ -1,0 +1,27 @@
+imports:
+    - { resource: ./../config/framework.yml }
+
+security:
+    providers:
+        memory: { memory: ~ }
+    firewalls:
+        main:
+            http_basic: ~
+    access_control:
+        - { path: ^/reports/secure$, requires_channel: https, roles: ROLE_USER }
+        - { path: ^/reports, roles: ROLE_USER }
+        - { path: ^/reports, roles: ROLE_ADMIN }
+        - { request_matcher: counting_matcher, roles: ROLE_USER }
+
+services:
+    counting_matcher:
+        class: Symfony\Bundle\SecurityBundle\Tests\Functional\CountingMatcher
+    report.controller:
+        class: Symfony\Bundle\SecurityBundle\Tests\Functional\ReportController
+        tags: [controller.service_arguments]
+    report.alias:
+        alias: report.controller
+        public: true
+    Symfony\Bundle\SecurityBundle\Tests\Functional\ReplacementController:
+        tags:
+            - { name: kernel.event_listener, event: kernel.controller }

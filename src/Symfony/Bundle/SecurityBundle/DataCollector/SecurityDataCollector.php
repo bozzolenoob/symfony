@@ -11,6 +11,7 @@
 
 namespace Symfony\Bundle\SecurityBundle\DataCollector;
 
+use Symfony\Bundle\SecurityBundle\Debug\AccessRequirements;
 use Symfony\Bundle\SecurityBundle\Debug\TraceableFirewallListener;
 use Symfony\Bundle\SecurityBundle\Security\FirewallMap;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -55,6 +56,7 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
         private MermaidDumper $mermaidDumper = new MermaidDumper(),
         private ?UrlMatcherInterface $urlMatcher = null,
         private array $csrfFieldAttr = [],
+        private ?AccessRequirements $accessRequirements = null,
     ) {
         $this->hasVarDumper = class_exists(ClassStub::class);
     }
@@ -159,6 +161,8 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
                 'supports_role_hierarchy' => null !== $this->roleHierarchy,
             ];
         }
+
+        $this->data['access_requirements'] = $this->accessRequirements?->collect($request) ?? [];
 
         // collect voters and access decision manager information
         if ($this->accessDecisionManager instanceof TraceableAccessDecisionManager) {
@@ -404,6 +408,13 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
     public function getVoterStrategy(): string
     {
         return $this->data['voter_strategy'];
+    }
+
+    public function getAccessRequirements(): array
+    {
+        $requirements = $this->data['access_requirements'] ?? [];
+
+        return $requirements instanceof Data ? $requirements->getValue(true) : $requirements;
     }
 
     /**

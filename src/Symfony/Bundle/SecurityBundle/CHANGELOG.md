@@ -1,6 +1,11 @@
 CHANGELOG
 =========
 
+8.3
+---
+
+ * Show the matching access control rule and controller access requirements in the security profiler
+
 8.2
 ---
 
