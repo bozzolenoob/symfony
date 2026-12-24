@@ -14,6 +14,7 @@ namespace Symfony\Bundle\SecurityBundle\Tests\DataCollector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Bridge\Twig\Extension\SecurityExtension;
 use Symfony\Bundle\SecurityBundle\DataCollector\SecurityDataCollector;
 use Symfony\Bundle\SecurityBundle\Debug\TraceableFirewallListener;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\MainConfiguration;
@@ -25,6 +26,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
+use Symfony\Component\HttpKernel\Event\ControllerAttributeEvent;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Generator\UrlGenerator;
@@ -39,6 +42,7 @@ use Symfony\Component\Security\Core\Authentication\Token\SwitchUserToken;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
 use Symfony\Component\Security\Core\Authorization\TraceableAccessDecisionManager;
 use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\RoleVoter;
@@ -51,12 +55,18 @@ use Symfony\Component\Security\Core\User\InMemoryUser;
 use Symfony\Component\Security\Core\User\InMemoryUserProvider;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
+use Symfony\Component\Security\Http\AccessMap;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Security\Http\Event\TokenDeauthenticatedEvent;
+use Symfony\Component\Security\Http\EventListener\IsGrantedAttributeListener;
 use Symfony\Component\Security\Http\Firewall\AbstractListener;
+use Symfony\Component\Security\Http\Firewall\AccessListener;
 use Symfony\Component\Security\Http\Impersonate\ImpersonateUrlGenerator;
 use Symfony\Component\Security\Http\Logout\LogoutUrlGenerator;
 use Symfony\Component\VarDumper\Cloner\Data;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Twig\Environment;
+use Twig\Loader\ArrayLoader;
 
 class SecurityDataCollectorTest extends TestCase
 {
@@ -838,6 +848,42 @@ class SecurityDataCollectorTest extends TestCase
         $dataCollector->lateCollect();
 
         $this->assertSame([], $dataCollector->getVoters()->getValue());
+    }
+
+    public function testDeclarativeDecisionCallers()
+    {
+        $manager = new TraceableAccessDecisionManager(new AccessDecisionManager([new RoleVoter()]));
+        $storage = new TokenStorage();
+        $storage->setToken(new UsernamePasswordToken(new InMemoryUser('jane', null), 'main', ['ROLE_USER']));
+        $request = new Request();
+        $kernel = $this->createStub(HttpKernelInterface::class);
+
+        $request->attributes->set('_access_control_attributes', ['ROLE_USER']);
+        (new AccessListener($storage, $manager, new AccessMap()))->authenticate(new RequestEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST));
+        $event = new ControllerArgumentsEvent($kernel, static fn () => null, [], $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener = new IsGrantedAttributeListener(new AuthorizationChecker($storage, $manager));
+        $listener->onKernelControllerAttribute(new ControllerAttributeEvent(new IsGranted('ROLE_USER'), $event));
+
+        $this->assertSame([
+            ['name' => 'access_control', 'file' => null, 'line' => null],
+            ['name' => '#[IsGranted]', 'file' => null, 'line' => null],
+        ], array_column($manager->getDecisionLog(), 'caller'));
+        $this->assertSame([[], []], array_column($manager->getDecisionLog(), 'trace'));
+    }
+
+    public function testTwigDecisionCaller()
+    {
+        $manager = new TraceableAccessDecisionManager(new AccessDecisionManager([new RoleVoter()]));
+        $twig = new Environment(new ArrayLoader(['actions.html.twig' => "Actions\n{{ is_granted('ROLE_EDITOR') }}"]));
+        $twig->addExtension(new SecurityExtension(new AuthorizationChecker(new TokenStorage(), $manager)));
+        $twig->render('actions.html.twig');
+
+        $collector = new SecurityDataCollector(null, null, null, $manager);
+        $collector->collect(new Request(), new Response());
+        $collector->lateCollect();
+
+        $decision = $collector->getAccessDecisionLog()->getValue(true)[0];
+        $this->assertSame(['name' => 'actions.html.twig', 'file' => null, 'line' => 2], $decision['caller']);
     }
 
     public function testLateCollectReportsTheDecisionsMadeBeforeCollect()
