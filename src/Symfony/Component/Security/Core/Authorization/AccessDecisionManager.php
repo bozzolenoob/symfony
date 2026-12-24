@@ -141,7 +141,12 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
             }
 
             if (null !== $singleAttribute) {
-                $supports = $this->votersCacheAttributes[$singleAttribute][$key] ??= $voter->supportsAttribute($singleAttribute);
+                if (!isset($attributeCache)) {
+                    $attributeCache = &$this->votersCacheAttributes[$singleAttribute];
+                }
+                if (!($attributeCache[$key] ??= $voter->supportsAttribute($singleAttribute))) {
+                    continue;
+                }
             } else {
                 $supports = true;
                 // The voter supports the attributes if it supports at least one attribute of the list
@@ -151,13 +156,15 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
                         break;
                     }
                 }
-            }
-            if (!$supports) {
-                continue;
+                if (!$supports) {
+                    continue;
+                }
             }
 
-            $supports = $this->votersCacheObject[$keyObject][$key] ??= $voter->supportsType($keyObject);
-            if (!$supports) {
+            if (!isset($typeCache)) {
+                $typeCache = &$this->votersCacheObject[$keyObject];
+            }
+            if (!($typeCache[$key] ??= $voter->supportsType($keyObject))) {
                 continue;
             }
             yield $voter;
