@@ -62,49 +62,44 @@ final readonly class AccessRequirements
             return $requirements;
         }
 
+        $attributes = $request->attributes->get('_controller_attributes');
+        $checks = null === $attributes ? null : array_values(array_filter($attributes, static fn ($attribute) => $attribute instanceof IsGranted));
+        if ([] === $checks) {
+            return $requirements;
+        }
+
         try {
-            $attributes = $request->attributes->get('_controller_attributes');
-            $checks = null === $attributes ? null : array_values(array_filter($attributes, static fn ($attribute) => $attribute instanceof IsGranted));
-            if ([] === $checks) {
-                return $requirements;
-            }
-
             $declarations = $this->getDeclarations($controller);
-            if (null !== $checks && \count($checks) !== \count($declarations)) {
-                foreach ($checks as $check) {
-                    $this->append($requirements, $request, 'Controller', $check);
-                }
-
-                return $requirements;
-            }
-
-            foreach ($declarations as $i => [$source, $reflection]) {
-                $check = $checks[$i] ?? null;
-                if (!$check) {
-                    if (IsGranted::class !== $reflection->getName()) {
-                        $requirements[] = ['source' => $source, 'attribute' => $reflection->getName().' (unavailable)', 'subject' => null];
-                        continue;
-                    }
-                    if (self::hasInitializer($reflection)) {
-                        $requirements[] = ['source' => $source, 'attribute' => 'Unavailable', 'subject' => null];
-                        continue;
-                    }
-
-                    $check = $reflection->newInstance();
-                } elseif (!self::matchesDeclaration($check, $reflection)) {
-                    $source = 'Controller';
-                }
-
-                $this->append($requirements, $request, $source, $check);
-            }
         } catch (\Throwable) {
-            // A controller that the firewall never reached may not be resolvable.
-            $requirements[] = ['source' => 'Controller', 'attribute' => 'Unavailable', 'subject' => null];
+            if (null === $checks) {
+                $requirements[] = ['source' => 'Controller', 'attribute' => 'Unavailable', 'subject' => null];
+            }
+            $declarations = [];
+        }
+
+        if (null !== $checks && \count($checks) !== \count($declarations)) {
+            $declarations = [];
+        }
+
+        foreach ($checks ?? array_column($declarations, 'check') as $i => $check) {
+            if ($check->methods && !\in_array($request->getMethod(), $check->methods, true)) {
+                continue;
+            }
+
+            $declaration = $declarations[$i] ?? null;
+            $requirements[] = [
+                'source' => $declaration?->matches($check) ? $declaration->source : 'Controller',
+                'attribute' => self::describe($check->attribute),
+                'subject' => \is_array($check->subject) ? implode(', ', array_map(self::describe(...), $check->subject)) : self::describe($check->subject),
+            ];
         }
 
         return $requirements;
     }
 
+    /**
+     * @return list<IsGrantedDeclaration>
+     */
     private function getDeclarations(mixed $controller): array
     {
         $declarations = [];
@@ -115,45 +110,11 @@ final readonly class AccessRequirements
 
             $source = $reflector instanceof \ReflectionMethod ? $reflector->getDeclaringClass()->name.'::'.$reflector->name : $reflector->name;
             foreach ($reflector->getAttributes(IsGranted::class, \ReflectionAttribute::IS_INSTANCEOF) as $reflection) {
-                $declarations[] = [$source, $reflection];
+                $declarations[] = new IsGrantedDeclaration($source, $reflection);
             }
         }
 
         return $declarations;
-    }
-
-    private static function hasInitializer(\ReflectionAttribute $reflection): bool
-    {
-        // Only the textual representation exposes "new" without evaluating the arguments.
-        return str_contains((string) $reflection, 'new ');
-    }
-
-    private static function matchesDeclaration(IsGranted $check, \ReflectionAttribute $reflection): bool
-    {
-        if ($check::class !== $reflection->getName()) {
-            return false;
-        }
-        if (IsGranted::class !== $check::class || self::hasInitializer($reflection)) {
-            return true;
-        }
-
-        $arguments = $reflection->getArguments();
-
-        return $check->attribute === ($arguments['attribute'] ?? $arguments[0] ?? null)
-            && $check->subject === ($arguments['subject'] ?? $arguments[1] ?? null);
-    }
-
-    private function append(array &$requirements, Request $request, string $source, IsGranted $check): void
-    {
-        if ($check->methods && !\in_array($request->getMethod(), $check->methods, true)) {
-            return;
-        }
-
-        $requirements[] = [
-            'source' => $source,
-            'attribute' => self::describe($check->attribute),
-            'subject' => \is_array($check->subject) ? implode(', ', array_map(self::describe(...), $check->subject)) : self::describe($check->subject),
-        ];
     }
 
     /**
@@ -189,10 +150,14 @@ final readonly class AccessRequirements
 
     private static function describe(mixed $value): ?string
     {
-        return match (true) {
-            null === $value => null,
-            $value instanceof \Closure => 'Closure',
-            default => (string) $value,
-        };
+        if (null === $value || \is_string($value)) {
+            return $value;
+        }
+
+        try {
+            return $value instanceof \Closure ? 'Closure' : (string) $value;
+        } catch (\Throwable) {
+            return 'Unavailable';
+        }
     }
 }

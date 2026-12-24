@@ -11,6 +11,7 @@
 
 namespace Symfony\Bundle\SecurityBundle\Tests\Debug;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Debug\AccessRequirements;
 use Symfony\Bundle\SecurityBundle\Debug\TraceableAccessControlMatcher;
@@ -52,6 +53,38 @@ class AccessRequirementsTest extends TestCase
         ], (new AccessRequirements([]))->collect($request));
     }
 
+    public function testNewInADenialMessageDoesNotHideThePermission()
+    {
+        $request = new Request();
+        $request->attributes->set('_controller', #[IsGranted('ROLE_USER', message: 'Please request a new account')] static fn () => null);
+
+        $this->assertSame('ROLE_USER', (new AccessRequirements([]))->collect($request)[0]['attribute']);
+    }
+
+    #[TestWith(['GET', []])]
+    #[TestWith(['DELETE', ['Unavailable']])]
+    public function testMethodFilterAppliesBeforeReadingAnExpression(string $method, array $expected)
+    {
+        CountingExpression::$calls = 0;
+        $request = Request::create('/', $method);
+        $request->attributes->set('_controller', #[IsGranted(new CountingExpression(), methods: 'DELETE')] static fn () => null);
+
+        $this->assertSame($expected, array_column((new AccessRequirements([]))->collect($request), 'attribute'));
+        $this->assertSame(0, CountingExpression::$calls);
+    }
+
+    public function testPositionalMethodsAndNamedSubjects()
+    {
+        $request = Request::create('/', 'HEAD');
+        $request->attributes->set('_controller', #[IsGranted('EDIT', ['owner' => 'user', 'report'], null, null, null, ['get', 'POST'])] static fn () => null);
+
+        $requirements = (new AccessRequirements([]))->collect($request);
+        $this->assertSame('EDIT', $requirements[0]['attribute']);
+        $this->assertSame('user, report', $requirements[0]['subject']);
+        $request->setMethod('PATCH');
+        $this->assertSame([], (new AccessRequirements([]))->collect($request));
+    }
+
     public function testCollectingUnreachedDeclarationsDoesNotEvaluateArguments()
     {
         CountingExpression::$calls = 0;
@@ -65,6 +98,32 @@ class AccessRequirementsTest extends TestCase
 
         $this->assertSame(0, CountingExpression::$calls);
         $this->assertSame(['Unavailable', 'Unavailable', 'ROLE_USER'], array_column($requirements, 'attribute'));
+    }
+
+    public function testAnUnprintableExpressionDoesNotHideOtherChecks()
+    {
+        $request = new Request();
+        $request->attributes->set('_controller', static fn () => null);
+        $request->attributes->set('_controller_attributes', [
+            new IsGranted(new class('true') extends Expression {
+                public function __toString(): string
+                {
+                    throw new \LogicException('Cannot display this expression.');
+                }
+            }),
+            new IsGranted('ROLE_USER'),
+        ]);
+
+        $this->assertSame(['Unavailable', 'ROLE_USER'], array_column((new AccessRequirements([]))->collect($request), 'attribute'));
+    }
+
+    public function testAnUnknownExpressionCannotMatchALiteralPermission()
+    {
+        $request = new Request();
+        $request->attributes->set('_controller', #[IsGranted(new CountingExpression())] static fn () => null);
+        $request->attributes->set('_controller_attributes', [new IsGranted('Unavailable')]);
+
+        $this->assertSame('Controller', (new AccessRequirements([]))->collect($request)[0]['source']);
     }
 
     public function testAnUnreachedCustomAttributeConstructorIsNotCalled()

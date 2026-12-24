@@ -13,6 +13,7 @@ namespace Symfony\Bundle\SecurityBundle\Tests\Functional;
 
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\ExpressionLanguage\Expression;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestMatcherInterface;
 use Symfony\Component\HttpFoundation\Response;
@@ -51,10 +52,12 @@ class IsGrantedTest extends AbstractWebTestCase
         ], $client->getProfile()->getCollector('security')->getAccessRequirements());
     }
 
-    public function testExplicitAttributesAreNotAttributedToTheReplacementMethod()
+    #[TestWith(['list'])]
+    #[TestWith(['restricted'])]
+    public function testExplicitAttributesAreNotAttributedToTheReplacementMethod(string $method)
     {
         $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_requirements.yml', 'debug' => true]);
-        $client->request('GET', '/posts?override=1');
+        $client->request('GET', '/posts?override='.$method);
 
         $this->assertSame(401, $client->getResponse()->getStatusCode());
         $this->assertSame([
@@ -225,12 +228,18 @@ class ReplacementController
     {
         if ('list_posts' === $event->getRequest()->attributes->get('_route')) {
             $query = $event->getRequest()->query;
-            $event->setController([$this, 'list'], match (true) {
+            $event->setController([$this, 'restricted' === $query->get('override') ? 'restricted' : 'list'], match (true) {
                 $query->has('clear') => [],
                 $query->has('override') => [new IsGranted('ROLE_OVERRIDE')],
                 default => null,
             });
         }
+    }
+
+    #[IsGranted(new Expression('true'))]
+    public function restricted(): Response
+    {
+        return new Response();
     }
 
     #[IsGranted('PUBLIC_ACCESS')]
