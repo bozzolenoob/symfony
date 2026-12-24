@@ -11,11 +11,9 @@
 
 namespace Symfony\Bundle\SecurityBundle\Tests\Functional;
 
-use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\TestWith;
-use Symfony\Bridge\Twig\Extension\SecurityExtension;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\ExpressionLanguage\Expression;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
@@ -44,30 +42,13 @@ class IsGrantedTest extends AbstractWebTestCase
         $this->assertSame(403, $client->getResponse()->getStatusCode());
     }
 
-    #[Group('legacy')]
-    #[IgnoreDeprecations]
     public function testChecksWorkWithoutTheSerializer()
     {
         $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_no_serializer.yml']);
-        $checker = $client->getContainer()->get('security.authorization_checker');
-        $twig = new SecurityExtension($checker);
 
-        $messages = [];
-        set_error_handler(static function (int $type, string $message) use (&$messages) {
-            $messages[] = $message;
-        }, \E_USER_DEPRECATED);
-        try {
-            $client->request('GET', '/posts');
-            $this->assertSame(200, $client->getResponse()->getStatusCode());
-            $this->assertSame('posts', $client->getResponse()->getContent());
-            $this->assertCount(1, $messages);
-            $this->assertStringContainsString('Checking the "PUBLIC_ACCESS" attribute is deprecated', $messages[0]);
-
-            $this->assertTrue($twig->isGranted('PUBLIC_ACCESS'));
-            $this->assertSame([$messages[0], $messages[0]], $messages);
-        } finally {
-            restore_error_handler();
-        }
+        $client->request('GET', '/posts');
+        $this->assertSame(200, $client->getResponse()->getStatusCode());
+        $this->assertSame('posts', $client->getResponse()->getContent());
     }
 
     public function testChecksRunInTheOrderTheyAreDeclared()
@@ -105,7 +86,7 @@ class IsGrantedPostController
         return new Response($post->title);
     }
 
-    #[IsGranted('PUBLIC_ACCESS')]
+    #[IsGranted(new Expression('true'))]
     public function list(): Response
     {
         return new Response('posts');
