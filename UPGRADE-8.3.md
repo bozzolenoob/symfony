@@ -259,6 +259,7 @@ SecurityBundle
 
  * Deprecate `access_control` rules without a decision, including rules that only set `requires_channel`.
    Each rule should specify exactly one of `roles`, `allow_if` or `unrestricted: true`.
+   The `unrestricted` option only accepts `true` and cannot be combined with `roles` or `allow_if`.
    Use `unrestricted: true` to keep the rule from consulting voters while still enforcing the required channel and controller checks such as `#[IsGranted]`.
  * Deprecate `roles: PUBLIC_ACCESS` as the sole decision in an `access_control` rule.
    Replace it with `unrestricted: true`. If a voter currently denies these requests, move that check to a request listener before switching.

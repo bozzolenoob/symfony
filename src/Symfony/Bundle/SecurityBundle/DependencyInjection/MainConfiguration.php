@@ -163,6 +163,10 @@ class MainConfiguration implements ConfigurationInterface
                         ->beforeNormalization()
                             ->ifArray()
                             ->then(static function (array $v) {
+                                if (\array_key_exists('unrestricted', $v) && (\array_key_exists('roles', $v) || \array_key_exists('role', $v) || \array_key_exists('allow_if', $v))) {
+                                    throw new InvalidConfigurationException('The "unrestricted" option cannot be combined with "roles" or "allow_if".');
+                                }
+
                                 if (isset($v['roles'], $v['allow_if']) || isset($v['role'], $v['allow_if'])) {
                                     trigger_deprecation('symfony/security-bundle', '8.2', 'Configuring both an access control rule "allow_if" and "roles" is deprecated, update "allow_if" instead.');
                                 }
@@ -195,11 +199,10 @@ class MainConfiguration implements ConfigurationInterface
                                 ->beforeNormalization()->ifString()->then(static fn ($v) => preg_split('/\s*,\s*/', $v))->end()
                                 ->prototype('scalar')->end()
                             ->end()
-                            ->booleanNode('unrestricted')
-                                ->beforeNormalization()->ifNull()->then(static fn () => throw new InvalidConfigurationException('The "unrestricted" option must be a boolean.'))->end()
+                            ->enumNode('unrestricted')
+                                ->values([true])
                                 ->resolvesAtCompileTime()
-                                ->defaultFalse()
-                                ->info('Skip access control voters for matching requests. Controller checks still apply.')
+                                ->info('Set to true to skip access control voters. Controller checks still apply.')
                             ->end()
                             ->scalarNode('allow_if')
                                 ->beforeNormalization()->ifTrue(static fn ($v) => \is_bool($v))->then(static fn ($v) => $v ? 'true' : 'false')->end()
@@ -220,13 +223,7 @@ class MainConfiguration implements ConfigurationInterface
                         ->end()
                         ->validate()
                             ->always(static function (array $rule) {
-                                $hasExpression = null !== $rule['allow_if'] && '' !== $rule['allow_if'];
-
-                                if ($rule['unrestricted']) {
-                                    if ($rule['roles'] || $hasExpression) {
-                                        throw new InvalidConfigurationException('The "unrestricted" option cannot be enabled together with "roles" or "allow_if".');
-                                    }
-                                } elseif (!$hasExpression) {
+                                if (!isset($rule['unrestricted']) && (null === $rule['allow_if'] || '' === $rule['allow_if'])) {
                                     if ($rule['roles']) {
                                         self::checkAccessControlRoles($rule['roles']);
                                     } elseif (array_filter($rule)) {

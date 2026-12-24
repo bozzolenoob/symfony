@@ -1859,6 +1859,21 @@ class SecurityExtensionTest extends TestCase
         $this->assertSame('PUBLIC_ACCESS' === $role ? ['Since symfony/security-bundle 8.3: Using "PUBLIC_ACCESS" as the sole access control decision is deprecated. Move any voter that denies access to a request listener before switching to "unrestricted: true".'] : [], $messages);
     }
 
+    #[BackupGlobals(true)]
+    public function testUnrestrictedRejectsAnEnvironmentVariableResolvingToFalse()
+    {
+        $_ENV['UNRESTRICTED'] = '0';
+        $container = $this->getRawContainer();
+        $container->loadFromExtension('security', [
+            'firewalls' => ['main' => ['security' => false]],
+            'access_control' => [['path' => '/', 'unrestricted' => '%env(bool:UNRESTRICTED)%']],
+        ]);
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('security.access_control.0.unrestricted');
+        $container->compile();
+    }
+
     public function testUnrestrictedAccessControlRuleKeepsTheChannelWithoutVoting()
     {
         $container = $this->getRawContainer();

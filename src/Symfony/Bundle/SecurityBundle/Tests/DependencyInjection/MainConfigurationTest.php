@@ -429,30 +429,44 @@ class MainConfigurationTest extends TestCase
     {
         yield 'channel only' => [['requires_channel' => 'https']];
         yield 'empty expression' => [['path' => '/', 'allow_if' => '', 'roles' => []]];
-        yield 'disabled' => [['path' => '/', 'unrestricted' => false]];
     }
 
-    public function testUnrestrictedRequiresABoolean()
+    #[TestWith([false])]
+    #[TestWith([null])]
+    #[TestWith(['true'])]
+    #[TestWith([1])]
+    public function testUnrestrictedOnlyAcceptsTrue(mixed $value)
     {
         $this->expectException(InvalidConfigurationException::class);
-        $this->expectExceptionMessage('The "unrestricted" option must be a boolean.');
+        $this->expectExceptionMessage('security.access_control.0.unrestricted');
 
-        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [['unrestricted' => null]]]]);
+        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [
+            ['path' => '^/admin', 'unrestricted' => $value],
+            ['path' => '^/', 'roles' => 'ROLE_ADMIN'],
+        ]]]);
     }
 
     #[DataProvider('provideConflictingAccessControlDecisions')]
-    public function testUnrestrictedCannotBeCombinedWithAnotherDecision(array $decision)
+    public function testUnrestrictedCannotBeCombinedWithAnotherDecision(array $rule)
     {
         $this->expectException(InvalidConfigurationException::class);
-        $this->expectExceptionMessage('The "unrestricted" option cannot be enabled together with "roles" or "allow_if".');
+        $this->expectExceptionMessage('The "unrestricted" option cannot be combined with "roles" or "allow_if".');
 
-        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [['unrestricted' => true] + $decision]]]);
+        (new Processor())->processConfiguration(new MainConfiguration([], []), [self::$minimalConfig + ['access_control' => [$rule]]]);
     }
 
     public static function provideConflictingAccessControlDecisions(): iterable
     {
-        yield [['roles' => 'ROLE_ADMIN']];
-        yield [['allow_if' => false]];
+        yield [['unrestricted' => true, 'roles' => 'ROLE_ADMIN']];
+        yield [['unrestricted' => true, 'role' => 'ROLE_ADMIN']];
+        yield [['unrestricted' => true, 'roles' => []]];
+        yield [['unrestricted' => true, 'roles' => null]];
+        yield [['unrestricted' => true, 'allow_if' => 'is_granted("ROLE_ADMIN")']];
+        yield [['unrestricted' => true, 'allow_if' => false]];
+        yield [['unrestricted' => true, 'allow_if' => '']];
+        yield [['unrestricted' => true, 'allow_if' => null]];
+        yield [['unrestricted' => false, 'roles' => 'ROLE_ADMIN']];
+        yield [['unrestricted' => false, 'allow_if' => true]];
     }
 
     #[Group('legacy')]
