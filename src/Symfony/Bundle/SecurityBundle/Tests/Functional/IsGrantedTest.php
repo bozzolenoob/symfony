@@ -27,6 +27,40 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 class IsGrantedTest extends AbstractWebTestCase
 {
+    public function testChannelRedirectDoesNotRecordAnAuthorizationLookup()
+    {
+        $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_requirements.yml', 'debug' => true]);
+        $client->request('GET', '/reports/secure');
+
+        $this->assertSame(301, $client->getResponse()->getStatusCode());
+        $collector = $client->getProfile()->getCollector('security');
+        $this->assertCount(0, $collector->getAccessDecisionLog());
+        $this->assertSame([['source' => ReportController::class, 'attribute' => 'ROLE_ACCOUNTANT', 'subject' => null]], $collector->getAccessRequirements());
+    }
+
+    #[TestWith(['DELETE', 3])]
+    #[TestWith(['GET', 2])]
+    public function testProfileIncludesRequirementsAfterAnEarlyDenial(string $method, int $count)
+    {
+        $client = $this->createClient(['test_case' => 'IsGranted', 'root_config' => 'config_requirements.yml', 'debug' => true]);
+        $client->request($method, '/reports/42');
+
+        $this->assertSame(401, $client->getResponse()->getStatusCode());
+        $collector = $client->getProfile()->getCollector('security');
+        $this->assertCount(1, $collector->getAccessDecisionLog());
+        $requirements = $collector->getAccessRequirements();
+        $this->assertCount($count, $requirements);
+        $this->assertSame('access_control #2', $requirements[0]['source']);
+        $this->assertSame('ROLE_USER', $requirements[0]['attribute']);
+        $this->assertSame(ReportController::class, $requirements[1]['source']);
+        $this->assertSame('ROLE_ACCOUNTANT', $requirements[1]['attribute']);
+        if ('DELETE' === $method) {
+            $this->assertSame(ReportController::class.'::show', $requirements[2]['source']);
+            $this->assertSame('REPORT_DELETE', $requirements[2]['attribute']);
+            $this->assertSame('report', $requirements[2]['subject']);
+        }
+    }
+
     #[TestWith(['config.yml'])]
     #[TestWith(['config_decorated.yml'])]
     public function testVoterReceivesThePayloadMappedFromTheRequest(string $rootConfig)
@@ -132,5 +166,20 @@ class IsGrantedDecoratingValueResolver implements ValueResolverInterface, EventS
     public static function getSubscribedEvents(): array
     {
         return RequestPayloadValueResolver::getSubscribedEvents();
+    }
+}
+
+#[IsGranted('ROLE_ACCOUNTANT')]
+class ReportController
+{
+    public function __construct()
+    {
+        throw new \LogicException('The profiler must not instantiate the controller.');
+    }
+
+    #[IsGranted('REPORT_DELETE', subject: 'report', methods: 'DELETE')]
+    public function show(string $report): Response
+    {
+        return new Response();
     }
 }

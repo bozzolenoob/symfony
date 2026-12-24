@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\Twig\Extension\RoutingExtension;
 use Symfony\Bundle\SecurityBundle\DataCollector\SecurityDataCollector;
+use Symfony\Bundle\SecurityBundle\Debug\AccessRequirements;
 use Symfony\Bundle\SecurityBundle\Security\FirewallConfig;
 use Symfony\Bundle\SecurityBundle\Security\FirewallMap;
 use Symfony\Bundle\WebProfilerBundle\Profiler\CodeExtension;
@@ -35,6 +36,7 @@ use Symfony\Component\Security\Core\Dumper\MermaidDumper;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Security\Http\Impersonate\ImpersonateUrlGenerator;
 use Symfony\Component\Security\Http\Logout\LogoutUrlGenerator;
 use Twig\Environment;
@@ -51,7 +53,7 @@ class SecurityToolbarTest extends TestCase
 
     public function testToolbarRendersFormsWhenTheRoutesOnlyAcceptPost()
     {
-        $toolbar = $this->renderToolbar(['POST']);
+        $toolbar = $this->renderBlock(['POST']);
 
         $this->assertStringContainsString('<form class="sf-toolbar-action-form" method="post" action="/logout"><input type="hidden" name="_csrf_token" value="T0K3N" data-controller="csrf-protection"><button type="submit">Logout</button></form>', $toolbar);
         $this->assertStringContainsString('<form class="sf-toolbar-action-form" method="post" action="/switch-user"><input type="hidden" name="_switch_user" value="_exit"><input type="hidden" name="_csrf_token" value="T0K3N" data-controller="csrf-protection"><input type="hidden" name="_target_path" value="/profile"><button type="submit">Exit impersonation</button></form>', $toolbar);
@@ -62,7 +64,7 @@ class SecurityToolbarTest extends TestCase
     #[DataProvider('provideMethodsAcceptingGet')]
     public function testToolbarKeepsLinksWhenTheRoutesAcceptGet(array $methods)
     {
-        $toolbar = $this->renderToolbar($methods);
+        $toolbar = $this->renderBlock($methods);
 
         $this->assertStringContainsString('<a href="/logout?_csrf_token=T0K3N">Logout</a>', $toolbar);
         $this->assertStringContainsString('<a href="/switch-user?_switch_user=_exit&amp;_csrf_token=T0K3N&amp;_target_path=%2Fprofile">Exit impersonation</a>', $toolbar);
@@ -78,12 +80,22 @@ class SecurityToolbarTest extends TestCase
 
     public function testToolbarRendersTheCsrfFieldAttributesLikeTheButtonHelpers()
     {
-        $toolbar = $this->renderToolbar(['POST'], ['data-x' => '"><b>', 'type' => 'text', 'name' => 'other', 'value' => 'other', 'disabled' => true, 'hidden' => false]);
+        $toolbar = $this->renderBlock(['POST'], ['data-x' => '"><b>', 'type' => 'text', 'name' => 'other', 'value' => 'other', 'disabled' => true, 'hidden' => false]);
 
         $this->assertStringContainsString('<input type="hidden" name="_csrf_token" value="T0K3N" data-x="&quot;&gt;&lt;b&gt;" disabled="disabled">', $toolbar);
     }
 
-    private function renderToolbar(array $methods, array $csrfFieldAttr = ['data-controller' => 'csrf-protection']): string
+    public function testPanelShowsDeclarationsWithoutAnyDecision()
+    {
+        $panel = $this->renderBlock(['GET'], block: 'panel');
+
+        $this->assertStringContainsString('Access requirements', $panel);
+        $this->assertStringContainsString('ROLE_REPORT', $panel);
+        $this->assertStringContainsString(ReportAction::class.'::__invoke', $panel);
+        $this->assertStringNotContainsString('Access decision log', $panel);
+    }
+
+    private function renderBlock(array $methods, array $csrfFieldAttr = ['data-controller' => 'csrf-protection'], string $block = 'toolbar'): string
     {
         $routes = new RouteCollection();
         $routes->add('app_logout', (new Route('/logout'))->setMethods($methods));
@@ -95,6 +107,7 @@ class SecurityToolbarTest extends TestCase
         $tokenStorage->setToken(new SwitchUserToken(new InMemoryUser('hhamon', 'P4$$w0rD', ['ROLE_USER']), 'main', ['ROLE_USER'], $adminToken));
 
         $request = Request::create('/profile');
+        $request->attributes->set('_controller', ReportAction::class);
         $requestStack = new RequestStack();
         $requestStack->push($request);
 
@@ -110,7 +123,7 @@ class SecurityToolbarTest extends TestCase
         $logoutUrlGenerator->registerListener('main', 'app_logout', 'logout', '_csrf_token', $csrfTokenManager);
         $impersonateUrlGenerator = new ImpersonateUrlGenerator($requestStack, $firewallMap, $tokenStorage, $urlGenerator, $csrfTokenManager);
 
-        $collector = new SecurityDataCollector($tokenStorage, null, $logoutUrlGenerator, null, $firewallMap, null, $impersonateUrlGenerator, new MermaidDumper(), new UrlMatcher($routes, $context), $csrfFieldAttr);
+        $collector = new SecurityDataCollector($tokenStorage, null, $logoutUrlGenerator, null, $firewallMap, null, $impersonateUrlGenerator, new MermaidDumper(), new UrlMatcher($routes, $context), $csrfFieldAttr, new AccessRequirements([]));
         $collector->collect($request, new Response());
         $collector->lateCollect();
         $collector = unserialize(serialize($collector));
@@ -128,9 +141,18 @@ class SecurityToolbarTest extends TestCase
 
         $toolbar = $twig
             ->load('@Security/Collector/security.html.twig')
-            ->renderBlock('toolbar', ['collector' => $collector, 'profiler_url' => '/_profiler/abc', 'token' => 'abc', 'name' => 'security', 'profile_type' => 'request', 'request' => $request])
+            ->renderBlock($block, ['collector' => $collector, 'profiler_url' => '/_profiler/abc', 'token' => 'abc', 'name' => 'security', 'profile_type' => 'request', 'request' => $request])
         ;
 
         return preg_replace('/>\s+</', '><', $toolbar);
+    }
+}
+
+class ReportAction
+{
+    #[IsGranted('ROLE_REPORT')]
+    public function __invoke(): Response
+    {
+        return new Response();
     }
 }

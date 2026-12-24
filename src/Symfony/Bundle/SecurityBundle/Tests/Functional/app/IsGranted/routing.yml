@@ -16,3 +16,7 @@ closed_post_after_mapping:
 list_posts:
     path: /posts
     controller: Symfony\Bundle\SecurityBundle\Tests\Functional\IsGrantedPostController::list
+
+report:
+    path: /reports/{report}
+    controller: report.alias::show

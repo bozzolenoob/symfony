@@ -1,0 +1,21 @@
+imports:
+    - { resource: ./../config/framework.yml }
+
+security:
+    providers:
+        memory: { memory: ~ }
+    firewalls:
+        main:
+            http_basic: ~
+    access_control:
+        - { path: ^/reports/secure$, requires_channel: https, roles: ROLE_USER }
+        - { path: ^/reports, roles: ROLE_USER }
+        - { path: ^/reports, roles: ROLE_ADMIN }
+
+services:
+    report.controller:
+        class: Symfony\Bundle\SecurityBundle\Tests\Functional\ReportController
+        tags: [controller.service_arguments]
+    report.alias:
+        alias: report.controller
+        public: true
